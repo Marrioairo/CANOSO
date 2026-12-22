@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organizador de horarios</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>Organizador de horarios</h1>
+  <nav aria-label="Secciones">
+    <button data-tab="horario">Horario</button>
+    <button data-tab="personas">Personas</button>
+    <button data-tab="lugares">Lugares</button>
+    <button data-tab="turnos">Turnos</button>
+  </nav>
+</header>
+<main>
+  <p id="demo" class="notice" hidden>Estos son datos de ejemplo. Cámbialos en Personas, Lugares y Turnos, o <button id="reset" class="link">empieza desde cero</button>.</p>
+  <p id="saveError" class="notice bad" role="alert" hidden>No se pudieron guardar los cambios en este navegador. Descarga el horario antes de cerrar.</p>
+
+  <section id="horario">
+    <div class="bar">
+      <div class="week">
+        <button id="prev" aria-label="Semana anterior">←</button>
+        <h2 id="weekLabel" aria-live="polite"></h2>
+        <button id="next" aria-label="Semana siguiente">→</button>
+        <button id="today">Esta semana</button>
+      </div>
+      <div class="actions">
+        <button id="auto" class="primary">Asignar automáticamente</button>
+        <button id="clear">Vaciar semana</button>
+        <button id="csv">Descargar</button>
+        <button id="print">Imprimir</button>
+      </div>
+    </div>
+    <div id="dayPicker" class="days-pick" aria-label="Día"></div>
+    <div class="layout">
+      <div id="grid"></div>
+      <aside>
+        <h3>Avisos</h3><ul id="warnings"></ul>
+        <h3>Horas por persona</h3>
+        <p class="hint">Toca un nombre para resaltar sus turnos.</p>
+        <ul id="load"></ul>
+      </aside>
+    </div>
+  </section>
+
+  <section id="personas" hidden></section>
+  <section id="lugares" hidden></section>
+  <section id="turnos" hidden></section>
+</main>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
