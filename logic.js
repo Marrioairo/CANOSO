@@ -34,6 +34,22 @@
     if (!g.length) return { start: a, end: a + s.dur };
     return { start: Math.min(...g.map((x) => x.start)), end: Math.max(...g.map((x) => x.end)) };
   }
+  // Grupos de árbitros que se turnan en una sede. Sin hora propia ("at"), los
+  // partidos se reparten en partes iguales: 12 partidos de 9 a 9 = 9 a 3 y 3 a 9.
+  function crews(s) {
+    const g = schedule(s), all = span(s), n = s.crews.length, starts = [];
+    s.crews.forEach((c, i) => {
+      const k = Math.round(i * g.length / n);
+      const t = i === 0 ? all.start : c.at ?? (k < g.length ? g[k].start : g.length ? all.end : all.start);
+      starts.push(Math.max(t, i ? starts[i - 1] : t));
+    });
+    return s.crews.map((c, i) => {
+      const start = starts[i], end = i + 1 < n ? starts[i + 1] : Math.max(start, all.end);
+      return { ...c, start, end, games: g.filter((x) => x.start >= start && (i + 1 === n || x.start < end)).length };
+    });
+  }
+  const members = (c) => c.scorer ? [...c.refs, c.scorer] : c.refs;
+  const hours = (c) => `${clock(c.start)} a ${clock(c.end)}`;
   const overlaps = (a, b) => a.start < b.end && b.start < a.end;
   const inWeek = (state, mon) => state.sessions
     .filter((s) => s.date >= mon && s.date <= addDays(mon, 6))
@@ -72,34 +88,45 @@
   }
 
   // ---------- Árbitros ----------
-  // Motivo por el que un árbitro no debería ir a una sede, o null si puede.
-  function blocker(state, ref, session) {
+  // Motivo por el que alguien no debería ir a un grupo (crew = posición), o null si puede.
+  function blocker(state, ref, session, crew) {
     if (!ref.active) return 'no disponible';
     if (ref.off.includes(weekday(session.date))) return 'día libre';
-    const other = state.sessions.find((s) => s !== session && s.date === session.date && s.refs.includes(ref.id));
-    return other ? `ya va a ${other.venue}` : null;
+    for (const s of state.sessions) if (s.date === session.date) {
+      const c = crews(s).find((x, i) => !(s === session && i === crew) && members(x).includes(ref.id));
+      if (c) return `ya va a ${s.venue}, ${hours(c)}`;
+    }
+    return null;
   }
   function refLoad(state, sessions) {
     const load = Object.fromEntries(state.refs.map((r) => [r.id, 0]));
-    for (const s of sessions) for (const id of s.refs) if (id in load) load[id] += Math.max(1, s.games.length);
+    for (const s of sessions) for (const c of crews(s)) for (const id of members(c)) if (id in load) load[id] += Math.max(1, c.games);
     return load;
   }
-  // Completa cada sede sin tocar lo ya asignado. Una sede por árbitro y día;
+  // Completa cada grupo sin tocar lo ya asignado. Un grupo por persona y día;
   // primero quien lleva menos partidos en la semana y, a igualdad, en total.
   function assignRefs(state, mon) {
-    const next = { ...state, sessions: state.sessions.map((s) => ({ ...s, refs: [...s.refs] })) };
+    const next = { ...state, sessions: state.sessions.map((s) => ({ ...s, crews: s.crews.map((c) => ({ ...c, refs: [...c.refs] })) })) };
     const week = inWeek(next, mon);
     const load = refLoad(next, week), total = refLoad(next, next.sessions);
-    for (const s of [...week].sort((a, b) => a.date.localeCompare(b.date) || b.games.length - a.games.length))
-      while (s.refs.length < s.need) {
-        const free = next.refs.filter((r) => !s.refs.includes(r.id) && !blocker(next, r, s));
-        if (!free.length) break;
-        free.sort((a, b) => load[a.id] - load[b.id] || total[a.id] - total[b.id]);
-        const id = free[0].id, n = Math.max(1, s.games.length);
-        s.refs.push(id); load[id] += n; total[id] += n;
-      }
+    const jobs = week.flatMap((s) => crews(s).map((c, i) => ({ s, i, crew: s.crews[i], n: Math.max(1, c.games) })));
+    jobs.sort((a, b) => a.s.date.localeCompare(b.s.date) || b.n - a.n);
+    const pick = ({ s, i, crew, n }) => {
+      const free = next.refs.filter((r) => !members(crew).includes(r.id) && !blocker(next, r, s, i));
+      if (!free.length) return null;
+      free.sort((a, b) => load[a.id] - load[b.id] || total[a.id] - total[b.id]);
+      const id = free[0].id;
+      load[id] += n; total[id] += n;
+      return id;
+    };
+    for (const j of jobs) {
+      while (j.crew.refs.length < j.s.need) { const id = pick(j); if (!id) break; j.crew.refs.push(id); }
+      if (j.s.scorer && !j.crew.scorer) j.crew.scorer = pick(j);
+    }
     return next;
   }
+  // Personas que faltan en una sede, contando a quien anota.
+  const missing = (s) => s.crews.reduce((n, c) => n + Math.max(0, s.need - c.refs.length) + (s.scorer && !c.scorer ? 1 : 0), 0);
 
   // ---------- Avisos ----------
   function warnings(state, mon, today = '') {
@@ -108,22 +135,28 @@
     const team = Object.fromEntries(state.teams.map((t) => [t.id, t.name]));
     const add = (type, ids, text) => out.push({ type, ids, text });
     for (const s of week) {
-      const miss = s.need - s.refs.length;
-      if (miss > 0) add('gap', [s.id], `${s.venue}, ${DAYS[weekday(s.date)].toLowerCase()}: ${miss === 1 ? 'falta 1 árbitro' : `faltan ${miss} árbitros`}.`);
+      const day = DAYS[weekday(s.date)].toLowerCase(), many = s.crews.length > 1;
+      crews(s).forEach((c, i) => {
+        const where = `${s.venue}, ${day}${many ? `, grupo ${i + 1}` : ''}`, miss = s.need - c.refs.length;
+        if (miss > 0) add('gap', [s.id], `${where}: ${miss === 1 ? 'falta 1 árbitro' : `faltan ${miss} árbitros`}.`);
+        if (s.scorer && !c.scorer) add('gap', [s.id], `${where}: falta quien anote.`);
+        if (s.games.length && !c.games) add('gap', [s.id], `${where}: no le toca ningún partido.`);
+        for (const id of members(c)) {
+          if (ref[id].off.includes(weekday(s.date))) add('error', [s.id], `${ref[id].name} tiene libre ese día y está en ${s.venue}.`);
+          else if (!ref[id].active && s.date >= today) add('error', [s.id], `${ref[id].name} no está disponible y está en ${s.venue}.`);
+        }
+      });
       if (!s.games.length) add('gap', [s.id], `${s.venue} todavía no tiene partidos.`);
-      for (const id of s.refs) {
-        if (ref[id].off.includes(weekday(s.date))) add('error', [s.id], `${ref[id].name} tiene libre ese día y está en ${s.venue}.`);
-        else if (!ref[id].active && s.date >= today) add('error', [s.id], `${ref[id].name} no está disponible y está en ${s.venue}.`);
-      }
       const g = schedule(s);
       for (let i = 1; i < g.length; i++) if (g[i].start < g[i - 1].end)
         add('error', [s.id], `En ${s.venue}, el partido de las ${clock(g[i].start)} empieza antes de que acabe el anterior.`);
     }
-    for (let i = 0; i < week.length; i++) for (let j = i + 1; j < week.length; j++) {
-      const a = week[i], b = week[j];
-      if (a.date !== b.date || !overlaps(span(a), span(b))) continue;
-      for (const id of a.refs) if (b.refs.includes(id))
-        add('error', [a.id, b.id], `${ref[id].name} está en ${a.venue} y en ${b.venue} a la misma hora.`);
+    const posts = week.flatMap((s) => crews(s).map((c) => ({ s, c })));
+    for (let i = 0; i < posts.length; i++) for (let j = i + 1; j < posts.length; j++) {
+      const a = posts[i], b = posts[j];
+      if (a.s === b.s || a.s.date !== b.s.date || !overlaps(a.c, b.c)) continue;
+      for (const id of members(a.c)) if (members(b.c).includes(id))
+        add('error', [a.s.id, b.s.id], `${ref[id].name} está en ${a.s.venue} y en ${b.s.venue} a la misma hora.`);
     }
     const seen = {};
     for (const s of week) for (const g of schedule(s)) for (const t of [g.home, g.away]) {
@@ -140,7 +173,8 @@
     const team = Object.fromEntries(state.teams.map((t) => [t.id, t.name]));
     const ref = Object.fromEntries(state.refs.map((r) => [r.id, r.name]));
     return [`*Sede: ${s.venue}*`, `Fecha: ${longDate(s.date)}`, s.league && `Liga: ${s.league}`,
-      `Árbitros: ${s.refs.map((id) => ref[id]).join(', ') || 'por definir'}`,
+      ...crews(s).flatMap((c) => [`Árbitros${s.crews.length > 1 ? ` ${hours(c)}` : ''}: ${c.refs.map((id) => ref[id]).join(', ') || 'por definir'}`,
+        c.scorer && `Anota: ${ref[c.scorer]}`]),
       ...schedule(s).map((g) => `${clock(g.start)} ${team[g.home]} vs ${team[g.away]}`)].filter(Boolean).join('\n');
   }
 
@@ -191,7 +225,7 @@
     return null;
   }
 
-  const KEYS = 'sede|fecha|dia|liga|categoria|torneo|inicio|hora de inicio|hora|empieza|duracion|arbitros?|equipos?|lugar|cancha|gimnasio';
+  const KEYS = 'sede|fecha|dia|liga|categoria|torneo|inicio|hora de inicio|hora|empieza|duracion|arbitros?|(?:tripleta|terna)(?:\\s+\\d{1,2}(?!\\d|[:.]\\d|\\s*(?:-|–|a)\\s*\\d))?|grupo\\s+\\d{1,2}|anotadora?|anota|mesa|equipos?|lugar|cancha|gimnasio';
   const VS = /\s+(?:vs?\.?|versus|contra)\s+/i;
 
   function lines(text) {
@@ -202,7 +236,7 @@
         .replace(/^\[?\d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?\s?m\.?)?\]?\s*(?:-\s*)?[^:]{1,60}:\s/i, '')
         .replace(/\s+coma\s+/gi, ', ').trim();
       // Dictado en una sola frase: "sede Norte fecha domingo inicio 9 partido Toros contra Leones"
-      const marks = [...plain(raw).matchAll(/(^|\s)(sede|fecha|liga|inicio|duracion|arbitros|equipos|partido)(?=\s|:)/g)];
+      const marks = [...plain(raw).matchAll(/(^|\s)(sede|fecha|liga|inicio|duracion|arbitros|tripleta|anotadora?|anota|equipos|partido)(?=\s|:)/g)];
       if (marks.length >= 3) {
         const at = marks.map((m) => m.index + m[1].length);
         if (at[0] > 0) out.push(raw.slice(0, at[0]));
@@ -237,7 +271,7 @@
   function parseText(text, today) {
     const res = { sessions: [], teams: [], refs: [], unknown: [] };
     let cur = null, date = null, league = '', list = null, expect = null;
-    const open = (venue) => { cur = { venue, date, league, start: null, dur: null, need: 3, refs: [], teams: [], games: [] }; res.sessions.push(cur); };
+    const open = (venue) => { cur = { venue, date, league, start: null, dur: null, need: 3, scorer: false, crews: [{ at: null, refs: [], scorer: null }], teams: [], games: [] }; res.sessions.push(cur); };
     const setDate = (d) => {
       date = d;
       if (cur && !cur.games.length && !cur.teams.length) cur.date = d;
@@ -245,9 +279,19 @@
     };
     const addNames = (kind, rest) => {
       for (const n of names(rest, kind)) {
-        if (kind === 'refs') { res.refs.push(n); if (cur) cur.refs.push(n); }
+        if (kind === 'refs') { if (plain(n) === 'por definir') continue; res.refs.push(n); if (cur) cur.crews.at(-1).refs.push(n); }
         else { res.teams.push({ name: n, league }); if (cur) cur.teams.push(n); }
       }
+    };
+    // "Árbitros 9 a 3: ..." o "Tripleta 2: ..." abre otro grupo si el actual ya tiene gente.
+    const startCrew = (rest, single) => {
+      const m = plain(rest).match(new RegExp(`^\\(?(?:de )?(?:las? )?${T}\\s*(?:-|–|a)\\s*(?:las? )?${T}\\)?\\s*[:,\\-–]?\\s*`));
+      if (cur) {
+        const last = cur.crews.at(-1);
+        if (!single && (last.refs.length || last.scorer || (m && last.at != null))) cur.crews.push({ at: null, refs: [], scorer: null });
+        if (m) cur.crews.at(-1).at = minutesOf(m[1], m[2], m[3]);
+      }
+      return m ? rest.slice(m[0].length) : rest;
     };
     const handle = (key, rest, line) => {
       if (key === 'venue') open(rest);
@@ -262,6 +306,11 @@
       } else if (key === 'dur') {
         const n = parseInt(rest, 10), min = /hora/.test(plain(rest)) ? (n || 1) * 60 : n;
         if (min >= 10 && min <= 240 && cur) cur.dur = min; else res.unknown.push(line);
+      } else if (key === 'scorer') {
+        const [n] = names(rest, 'refs');
+        if (!n) return;
+        res.refs.push(n);
+        if (cur) { cur.scorer = true; cur.crews.at(-1).scorer = n; }
       } else if (/^\d+$/.test(rest)) {
         if (key === 'refs' && cur && +rest >= 1 && +rest <= 20) cur.need = +rest; else res.unknown.push(line);
       } else { list = key; addNames(key, rest); }
@@ -278,9 +327,10 @@
         list = expect = null;
         const w = k[1], colon = /[:\-–]\s*$/.test(k[0]);
         const key = /^(sede|lugar|cancha|gimnasio)$/.test(w) ? 'venue' : /^(fecha|dia)$/.test(w) ? 'date' : /^(liga|categoria|torneo)$/.test(w) ? 'league'
-          : w === 'duracion' ? 'dur' : /^arb/.test(w) ? 'refs' : /^equ/.test(w) ? 'teams' : 'start';
+          : w === 'duracion' ? 'dur' : /^(arb|trip|terna|grupo)/.test(w) ? 'refs' : /^(anota|mesa)/.test(w) ? 'scorer' : /^equ/.test(w) ? 'teams' : 'start';
         // "Gimnasio Municipal" es el nombre completo de la sede
-        const rest = /^(cancha|gimnasio)$/.test(w) && !colon ? line : line.slice(k[0].length).trim();
+        let rest = /^(cancha|gimnasio)$/.test(w) && !colon ? line : line.slice(k[0].length).trim();
+        if (key === 'refs' && !/^\d+$/.test(rest)) rest = startCrew(rest, w === 'arbitro');
         if (rest) handle(key, rest, line);
         else if (key === 'refs' || key === 'teams') list = key;
         else expect = key;
@@ -312,8 +362,8 @@
       const ranged = s.games.find((g) => g.end != null);
       const dur = s.dur || (ranged ? ranged.end - ranged.at : gap) || 60;
       s.dur = dur >= 10 && dur <= 240 ? dur : 60;
-      const first = s.games.length ? s.games[0].at : null;
-      s.start = toHHMM(first ?? s.start ?? 540);
+      const first = (s.games.length ? s.games[0].at : null) ?? s.start ?? s.crews[0].at;
+      s.start = toHHMM(first ?? 540);
       let next = toMin(s.start);
       for (const g of s.games) {
         const at = g.at ?? next;
@@ -321,6 +371,11 @@
         delete g.end;
         next = at + s.dur;
       }
+      s.crews[0].at = null; // el primer grupo entra con el primer partido
+      let from = toMin(s.start);
+      for (const c of s.crews) if (c.at != null) { if (c.at < from) c.at += 720; from = c.at; }
+      const auto = crews({ ...s, crews: s.crews.map((c) => ({ ...c, at: null })) });
+      s.crews.forEach((c, i) => { if (c.at === auto[i].start) c.at = null; });
     }
     return res;
   }
@@ -346,9 +401,20 @@
     for (const p of parsed.sessions) {
       let s = next.sessions.find((x) => x.date === p.date && same(x.venue, p.venue));
       const fresh = !s;
-      if (fresh) next.sessions.push(s = { id: uid(), venue: p.venue, date: p.date, league: p.league, start: p.start, dur: p.dur, need: p.need, refs: [], games: [] });
-      for (const n of p.refs) { const id = refId(n); if (!s.refs.includes(id)) s.refs.push(id); }
-      s.need = Math.max(s.need, s.refs.length);
+      if (fresh) next.sessions.push(s = { id: uid(), venue: p.venue, date: p.date, league: p.league, start: p.start, dur: p.dur, need: p.need, scorer: false, crews: [], games: [] });
+      p.crews.forEach((c, i) => {
+        const here = () => s.crews.flatMap(members);
+        const refs = c.refs.map(refId).filter((id, k, a) => a.indexOf(id) === k && (fresh || !here().includes(id)));
+        const who = c.scorer ? refId(c.scorer) : null;
+        if (!s.crews[i]) {
+          if (!fresh && !refs.length && !who) return;
+          s.crews.push({ at: c.at, refs: [], scorer: null });
+        }
+        const crew = s.crews[Math.min(i, s.crews.length - 1)];
+        crew.refs.push(...refs.filter((id) => id !== who));
+        if (who && !crew.scorer && !here().includes(who)) { crew.scorer = who; s.scorer = true; }
+        s.need = Math.max(s.need, crew.refs.length);
+      });
       let t = toMin(p.start);
       for (const g of p.games) {
         const start = g.at ?? t; t = start + p.dur;
@@ -360,6 +426,6 @@
     return next;
   }
 
-  const api = { DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
+  const api = { crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(globalThis);

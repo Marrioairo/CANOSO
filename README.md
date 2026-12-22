@@ -2,7 +2,7 @@
 
 App para el celular que organiza partidos de basket por sede, equipos por liga y grupos de árbitros.
 
-- **Partidos:** cada sede tiene su fecha, hora de inicio y partidos seguidos. Los árbitros se asignan por sede (3 por defecto).
+- **Partidos:** cada sede tiene su fecha, hora de inicio y partidos seguidos. Cada sede lleva uno o varios grupos de árbitros que se turnan (3 en cancha por defecto) y, si hace falta, una persona que anota.
 - **Dictar o pegar:** lee mensajes de WhatsApp, respuestas de Meta AI, chats exportados (.txt) o dictado por voz.
 - **Equipos** por liga y **Árbitros** con disponibilidad y días libres.
 
