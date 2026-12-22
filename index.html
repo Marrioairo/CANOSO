@@ -5,19 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Basket Reef</title>
 <meta name="description" content="Partidos, sedes y árbitros de basket">
-<meta name="theme-color" content="#14213d">
+<meta name="theme-color" content="#0b4f58">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-180.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<header>
+  <svg viewBox="0 0 390 120" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <g fill="none" stroke="#fff" stroke-width="3">
+      <path d="M391 -28H352A88 88 0 0 0 352 148H391" opacity=".55"/>
+      <rect x="296" y="26" width="100" height="68" fill="#0e6873"/>
+      <path d="M296 26a34 34 0 0 0 0 68"/><path d="M296 26a34 34 0 0 1 0 68" stroke-dasharray="7 6"/>
+      <path d="M372 44v32" stroke-width="4"/>
+    </g>
+    <circle cx="362" cy="60" r="8" fill="none" stroke="#ff8a3c" stroke-width="3.500"/>
+  </svg>
+  <strong>Basket Reef</strong>
+</header>
 <main id="view"></main>
 <nav aria-label="Secciones">
-  <button data-act="tab" data-v="semana">Partidos</button>
-  <button data-act="tab" data-v="importar">Dictar o pegar</button>
-  <button data-act="tab" data-v="equipos">Equipos</button>
-  <button data-act="tab" data-v="arbitros">Árbitros</button>
+  <button data-act="tab" data-v="semana"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6c4 4 4 8.800 0 12.800M18.400 5.600c-4 4-4 8.800 0 12.800"/></svg>Partidos</button>
+  <button data-act="tab" data-v="importar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500V21"/></svg>Dictar o pegar</button>
+  <button data-act="tab" data-v="equipos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3c0 4-1 6-3.500 7.500V21h15V10.500C17 9 16 7 16 3h-2.500a1.800 1.800 0 0 1-3 0z"/><path d="M10 13h4l-2.500 5"/></svg>Equipos</button>
+  <button data-act="tab" data-v="arbitros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="14" r="6"/><path d="M9 8h12v4h-6.300M9 14h.01M12 5V3M8 5 7 3.500M16 5l1-1.500"/></svg>Árbitros</button>
 </nav>
 <div id="toast" role="status"></div>
 <script src="logic.js"></script>

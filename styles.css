@@ -1,6 +1,9 @@
-:root{--ink:#14213d;--soft:#566079;--line:#d5dae4;--bg:#eef1f6;--card:#fff;--ball:#b9410b;--balltint:#fdeadf;--bad:#a3172a;--badbg:#fbe6e8}
+@font-face{font-family:Graduate;src:url(fonts/graduate.woff2) format("woff2");font-display:swap}
+@font-face{font-family:DSEG7;src:url(fonts/dseg7.woff2) format("woff2");font-display:swap}
+:root{--ink:#1c1a17;--soft:#5d5348;--line:#dccfbb;--wood:#e6c08a;--paint:#0b4f58;--board:#14171b;--led:#ffb02e;--card:#fffdf9;--ball:#bd460b;--balltint:#fff0e2;--bad:#a3172a;--badbg:#fbe6e8}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+/* piso de duela: tablas largas con juntas alternadas */
+body{margin:0;background:var(--wood) repeating-linear-gradient(90deg,#0000 0 27px,#a8743533 27px 28px,#ffffff1f 28px 55px,#a8743533 55px 56px);color:var(--ink);font:17px/1.4 system-ui,sans-serif;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
 button,.file{min-height:46px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;touch-action:manipulation}
 .file{display:grid;place-items:center;text-align:center}
@@ -9,17 +12,29 @@ button,.file{min-height:46px;padding:8px 14px;border:1px solid var(--line);borde
 :focus-visible,.file:focus-within,.days input:focus-visible+span{outline:3px solid #2f6fdb;outline-offset:1px}
 input,select,textarea{width:100%;min-height:46px;border:1px solid #b5bdcc;border-radius:10px;padding:8px 10px;background:#fff}
 input[type=checkbox]{width:24px;min-height:24px;flex:none;accent-color:var(--ball)}
-main{max-width:760px;margin:auto;padding:calc(14px + env(safe-area-inset-top)) 14px 20px}
+header{position:relative;background:var(--paint);color:#fff;height:calc(92px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top);border-bottom:4px solid #fff;overflow:hidden;display:flex;align-items:center}
+header svg{position:absolute;right:0;bottom:0;width:390px;height:92px}
+header strong{position:relative;font:400 28px/1 Graduate,Georgia,serif;padding-left:16px}
+h1,h2,.card b,.bar h1{font-family:Graduate,Georgia,serif;font-weight:400}
+main{max-width:760px;margin:auto;padding:14px 14px 20px}
 h1{font-size:24px;margin:4px 0 12px}h2{font-size:18px;margin:22px 0 8px}p{margin:0 0 12px}
-nav{position:fixed;inset:auto 0 0;background:var(--ink);display:flex;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:2}
-nav button{flex:1;max-width:190px;min-height:56px;padding:4px;background:none;border:0;color:#fff;font-size:15px;line-height:1.15}
-nav button[aria-current=page]{background:#fff;color:var(--ink);font-weight:700}
+nav{position:fixed;inset:auto 0 0;background:var(--board);border-top:4px solid var(--ball);display:flex;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:2}
+nav button{flex:1;max-width:190px;min-height:66px;padding:4px;background:none;border:0;color:#fff;font-size:13px;line-height:1.15}
+nav svg{display:block;width:26px;height:26px;margin:0 auto 2px;fill:none;stroke:currentColor;stroke-width:1.800;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-current=page]{background:var(--ball);font-weight:700}
 .bar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.bar h1{flex:1;margin:0;font-size:20px;text-align:center}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.wide{grid-column:1/-1}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 button.card{display:block;width:100%;text-align:left}
 .card b{font-size:18px;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:15px}
-.count{float:right;margin-left:10px;color:var(--ball);font-weight:700}
+.count{float:right;margin:0 0 4px 12px;background:var(--board);color:#fff;border-radius:8px;padding:8px 10px 5px;text-align:center;font-size:13px;line-height:1.3;min-width:76px}
+.count i{display:block;font:28px/1 DSEG7,monospace;color:var(--led);margin-bottom:3px}
+button.card{border-left:6px solid var(--ball)}
+.two.card{padding:12px}
+/* camiseta de árbitro */
+.ref::after{content:"";display:block;height:10px;margin-top:6px;border-radius:3px;background:repeating-linear-gradient(90deg,#17181a 0 10px,#fff 10px 20px)}
+.board{background:var(--board);border-color:var(--board);color:#fff}.board .soft{color:#b9bec6}.board .game{border-color:#343a42}.board .game:last-child{border:0}
+.board input{background:#000;border-color:#343a42;color:var(--led);font-weight:700;color-scheme:dark}.board button{background:#262b32;border-color:#3d444d;color:#fff}
 .warn{list-style:none;margin:0 0 10px;padding:0;background:var(--balltint);border-radius:12px}
 .warn li{padding:9px 12px;font-size:15px}.warn li+li{border-top:1px solid #fff}.warn .error{color:var(--bad);font-weight:600}
 label{display:block;font-size:15px;color:var(--soft)}label input,label select{margin-top:3px;color:var(--ink);font-size:17px}
@@ -32,8 +47,8 @@ label{display:block;font-size:15px;color:var(--soft)}label input,label select{ma
 fieldset{border:0;margin:8px 0 0;padding:0}legend{font-size:15px;color:var(--soft);padding:0;margin-bottom:3px}
 .days{display:flex;gap:4px}.days label{flex:1;position:relative}.days input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0}
 .days span{display:grid;place-items:center;height:42px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}
-.days input:checked+span{background:var(--ink);color:#fff}
+.days input:checked+span{background:var(--paint);color:#fff}
 textarea{min-height:190px;resize:vertical}
 .live{background:var(--bad);border-color:var(--bad);color:#fff}
-#toast{position:fixed;left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:500px;margin:auto;background:var(--ink);color:#fff;border-radius:10px;padding:12px 14px;visibility:hidden;z-index:3}
+#toast{position:fixed;left:14px;right:14px;bottom:calc(98px + env(safe-area-inset-bottom));max-width:500px;margin:auto;background:var(--paint);border:2px solid #fff;color:#fff;border-radius:10px;padding:12px 14px;visibility:hidden;z-index:3}
 #toast.on{visibility:visible}

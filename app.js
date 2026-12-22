@@ -62,7 +62,7 @@ const VIEWS = {
     let html = '', day = '';
     for (const s of week) {
       if (s.date !== day) { day = s.date; html += `<h2>${L.longDate(day)}</h2>`; }
-      html += `<button class="card" data-act="open" data-v="${s.id}"><span class="count">${plural(s.games.length, 'partido', 'partidos')}</span><b>${esc(s.venue)}</b><br>
+      html += `<button class="card" data-act="open" data-v="${s.id}"><span class="count"><i>${s.games.length}</i>${s.games.length === 1 ? 'partido' : 'partidos'}</span><b>${esc(s.venue)}</b><br>
         <span class="soft">${range(s)}${s.league ? ` · ${esc(s.league)}` : ''}</span><br>${crewLines(s)}</button>`;
     }
     if (!week.length) html = '<div class="card"><b>No hay sedes esta semana</b><p class="soft">Agrega una sede a mano, o entra en “Dictar o pegar” para cargar todo desde un mensaje de WhatsApp.</p></div>';
@@ -80,11 +80,11 @@ const VIEWS = {
     return [
       `<div class="bar"><button data-act="back">← Volver</button><h1>${esc(s.venue)}</h1></div>`,
       warnList(L.warnings(state, L.monday(s.date), today()).filter((w) => w.ids.includes(s.id))),
-      `<div class="two"><div class="wide">${f('venue', 'Sede', 'maxlength="60" list="venues"', s.venue)}</div>${f('date', 'Fecha', 'type="date"', s.date)}${f('start', 'Primer partido', 'type="time"', s.start)}
+      `<div class="card two"><div class="wide">${f('venue', 'Sede', 'maxlength="60" list="venues"', s.venue)}</div>${f('date', 'Fecha', 'type="date"', s.date)}${f('start', 'Primer partido', 'type="time"', s.start)}
         ${f('dur', 'Minutos por partido', 'type="number" min="10" max="240" inputmode="numeric"', s.dur)}${f('need', 'Árbitros en cancha', 'type="number" min="1" max="20" inputmode="numeric"', s.need)}
         <label class="wide">Liga<select id="s-league" data-s="league">${options([['', 'Todas'], ...[...new Set([...leagues(), s.league])].filter(Boolean).map((x) => [x, x])], s.league)}</select></label></div>
         <datalist id="venues">${venues.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`,
-      `<h2>Árbitros</h2><div class="two"><label>Grupos que se turnan<select id="crewCount">${options([1, 2, 3, 4].map((n) => [String(n), plural(n, 'grupo', 'grupos')]), String(s.crews.length))}</select></label>
+      `<h2 class="ref">Árbitros</h2><div class="card two"><label>Grupos que se turnan<select id="crewCount">${options([1, 2, 3, 4].map((n) => [String(n), plural(n, 'grupo', 'grupos')]), String(s.crews.length))}</select></label>
         <label class="check" style="align-self:end"><input type="checkbox" id="useScorer" ${s.scorer ? 'checked' : ''}>Lleva quien anote</label></div>` +
       L.crews(s).map((c, i) => {
         const pick = (id) => state.refs.filter((r) => r.id === id || !L.members(c).includes(r.id)).map((r) => { const why = r.id !== id && L.blocker(state, r, s, i); return [r.id, r.name + (why ? ` (${why})` : '')]; });
@@ -95,7 +95,7 @@ const VIEWS = {
           <label style="margin-top:6px">En cancha (${c.refs.length} de ${s.need})<select id="addRef-${i}" data-add-ref="${i}">${options([['', none], ...pick()], '')}</select></label>
           ${s.scorer ? `<label style="margin-top:6px">Anota<select id="scorer-${i}" data-scorer="${i}">${options([['', none], ...pick(c.scorer)], c.scorer || '')}</select></label>` : ''}</div>`;
       }).join(''),
-      `<h2>${plural(g.length, 'partido', 'partidos')}</h2><div class="card">${g.map((x, i) => `<div class="game"><input type="time" data-game="${x.id}" id="g-${x.id}" value="${L.toHHMM(x.start)}" aria-label="Hora de ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}"><span>${esc(teamName(x.home))} <span class="soft">vs</span> ${esc(teamName(x.away))}</span>
+      `<h2>${plural(g.length, 'partido', 'partidos')}</h2><div class="card board">${g.map((x, i) => `<div class="game"><input type="time" data-game="${x.id}" id="g-${x.id}" value="${L.toHHMM(x.start)}" aria-label="Hora de ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}"><span>${esc(teamName(x.home))} <span class="soft">vs</span> ${esc(teamName(x.away))}</span>
         <button data-act="up" data-v="${i}" id="up-${i}" ${i ? '' : 'disabled'} aria-label="Pasar antes">↑</button><button data-act="dropGame" data-v="${x.id}" aria-label="Quitar partido">×</button></div>`).join('') || '<p class="soft">Todavía no hay partidos.</p>'}</div>`,
       `<form data-form="game" class="card"><div class="two"><label>Equipo<input name="home" maxlength="40" list="teamlist" required></label><label>Contra<input name="away" maxlength="40" list="teamlist" required></label><button class="wide">Agregar partido</button></div></form>`,
       `<datalist id="teamlist">${pool.map((t) => `<option value="${esc(t.name)}">`).join('')}</datalist>`,
@@ -111,7 +111,7 @@ const VIEWS = {
     let out = '';
     if (p) {
       const names = p.refs.length + p.teams.length;
-      out = `<h2>Esto es lo que entendí</h2>` + p.sessions.map((s) => `<div class="card"><span class="count">${plural(s.games.length, 'partido', 'partidos')}</span><b>${esc(s.venue)}</b><br><span class="soft">${L.longDate(s.date)}${s.guessed ? ' (no venía la fecha)' : ''}${s.league ? ` · ${esc(s.league)}` : ''}</span>
+      out = `<h2>Esto es lo que entendí</h2>` + p.sessions.map((s) => `<div class="card"><span class="count"><i>${s.games.length}</i>${s.games.length === 1 ? 'partido' : 'partidos'}</span><b>${esc(s.venue)}</b><br><span class="soft">${L.longDate(s.date)}${s.guessed ? ' (no venía la fecha)' : ''}${s.league ? ` · ${esc(s.league)}` : ''}</span>
         <p>${L.crews(s).map((c) => `Árbitros${s.crews.length > 1 ? ` ${L.hours(c)}` : ''}: ${esc(c.refs.join(', ') || 'por asignar')}${c.scorer ? `. Anota: ${esc(c.scorer)}` : ''}`).join('<br>')}</p>${L.schedule(s).map((g) => `<div>${L.clock(g.start)} · ${esc(g.home)} vs ${esc(g.away)}</div>`).join('')}${s.rest ? `<div class="soft">Queda sin partido: ${esc(s.rest)}</div>` : ''}</div>`).join('')
         + (!p.sessions.length && p.teams.length ? `<div class="card"><b>Equipos</b><br>${esc(p.teams.map((t) => t.name + (t.league ? ` (${t.league})` : '')).join(', '))}</div>` : '')
         + (!p.sessions.length && p.refs.length ? `<div class="card"><b>Árbitros</b><br>${esc(p.refs.join(', '))}</div>` : '')
@@ -139,7 +139,7 @@ const VIEWS = {
       '<h1>Equipos y ligas</h1>',
       `<form data-form="teams" class="card"><label>Liga<input name="league" maxlength="40" list="leaguelist" value="${esc(ui.league || '')}"></label><label style="margin-top:8px">Equipos, separados por comas<input name="names" required></label><button class="primary" style="margin-top:10px;width:100%">Agregar equipos</button></form>`,
       `<datalist id="leaguelist">${all.map((l) => `<option value="${esc(l)}">`).join('')}</datalist>`,
-      all.length > 1 ? `<label>Ver liga<select id="league">${options([['*', 'Todas'], ...all.map((l) => ['=' + l, l || 'Sin liga'])], ui.league == null ? '*' : '=' + ui.league)}</select></label>` : '',
+      all.length > 1 ? `<label class="card">Ver liga<select id="league">${options([['*', 'Todas'], ...all.map((l) => ['=' + l, l || 'Sin liga'])], ui.league == null ? '*' : '=' + ui.league)}</select></label>` : '',
       show.map((l) => { const t = state.teams.filter((x) => x.league === l); return `<h2>${esc(l || 'Sin liga')} (${t.length})</h2><div class="card">${t.map((x) => `<div class="line"><input data-team="${x.id}" id="t-${x.id}" maxlength="40" value="${esc(x.name)}" aria-label="Nombre del equipo"><button data-act="dropTeam" data-v="${x.id}" aria-label="Eliminar ${esc(x.name)}">×</button></div>`).join('')}</div>`; }).join('') || '<p class="soft">Todavía no hay equipos.</p>',
     ];
   },
@@ -147,7 +147,7 @@ const VIEWS = {
   arbitros() {
     const free = state.refs.filter((r) => r.active).length, load = L.refLoad(state, L.inWeek(state, ui.mon));
     return [
-      `<h1>Árbitros</h1><div class="card"><b>${plural(free, 'disponible', 'disponibles')} de ${state.refs.length}</b><br><span class="soft">Alcanza para ${plural(Math.floor(free / 3), 'grupo', 'grupos')} de 3 al día.</span></div>`,
+      `<h1 class="ref">Árbitros</h1><div class="card"><b>${plural(free, 'disponible', 'disponibles')} de ${state.refs.length}</b><br><span class="soft">Alcanza para ${plural(Math.floor(free / 3), 'grupo', 'grupos')} de 3 al día.</span></div>`,
       `<form data-form="refs" class="card"><label>Nombres, separados por comas<input name="names" required></label><button class="primary" style="margin-top:10px;width:100%">Agregar árbitros</button></form>
        <form data-form="count" class="card"><label>O solo la cantidad (los nombres se ponen después)<input name="n" type="number" min="1" max="100" inputmode="numeric" required></label><button style="margin-top:10px;width:100%">Agregar por cantidad</button></form>`,
       state.refs.map((r) => `<div class="card"><div class="line" style="border:0;padding:0"><input data-ref="${r.id}" id="r-${r.id}" maxlength="40" value="${esc(r.name)}" aria-label="Nombre"><button data-act="dropRefAll" data-v="${r.id}" aria-label="Eliminar a ${esc(r.name)}">×</button></div>

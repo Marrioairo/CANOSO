@@ -1,7 +1,7 @@
 // Permite usar la app sin internet y recibir textos con "Compartir".
 // Cambia VERSION cada vez que se publique una versión nueva.
-const VERSION = 'basket-reef-2';
-const FILES = ['./', 'index.html', 'styles.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-180.png'];
+const VERSION = 'basket-reef-3';
+const FILES = ['./', 'index.html', 'styles.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'fonts/graduate.woff2', 'fonts/dseg7.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
