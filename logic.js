@@ -1,113 +1,365 @@
-// Reglas del horario, sin nada de interfaz (se prueban con: node --test)
+// Reglas de la app, sin interfaz (se prueban con: node --test)
 (function (root) {
-  const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  const key = (day, shiftId, placeId) => `${day}|${shiftId}|${placeId}`;
-  const minutes = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const pad = (n) => String(n).padStart(2, '0');
 
-  // Un turno que termina antes o a la misma hora que empieza acaba al día siguiente.
-  function span(day, shift) {
-    const start = day * 1440 + minutes(shift.start);
-    let end = day * 1440 + minutes(shift.end);
-    if (end <= start) end += 1440;
-    return { start, end };
+  // ---------- Fechas y horas ----------
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const toDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
+  const weekday = (s) => toDate(s).getDay();
+  const monday = (s) => addDays(s, -((weekday(s) + 6) % 7));
+  const longDate = (s) => { const d = toDate(s); return `${DAYS[d.getDay()]} ${d.getDate()} de ${MONTHS[d.getMonth()]}`; };
+  const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const toHHMM = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+  const clock = (m) => { const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}:${pad(m % 60)} ${h < 12 ? 'am' : 'pm'}`; };
+
+  // Misma longitud que el original, para poder cortar uno con posiciones del otro.
+  const plain = (s) => s.normalize('NFC').replace(/[À-ÿ]/g, (c) => c.normalize('NFD')[0]).toLowerCase();
+  const same = (a, b) => plain(a).trim().replace(/\s+/g, ' ') === plain(b).trim().replace(/\s+/g, ' ');
+
+  // ---------- Partidos ----------
+  // Van seguidos desde la hora de inicio; "at" fija una hora distinta para uno.
+  function schedule(s) {
+    let t = toMin(s.start);
+    return s.games.map((g) => {
+      const start = g.at == null ? t : g.at;
+      t = start + s.dur;
+      return { ...g, start, end: t };
+    });
   }
-  const hours = (shift) => { const s = span(0, shift); return (s.end - s.start) / 60; };
+  function span(s) {
+    const g = schedule(s), a = toMin(s.start);
+    if (!g.length) return { start: a, end: a + s.dur };
+    return { start: Math.min(...g.map((x) => x.start)), end: Math.max(...g.map((x) => x.end)) };
+  }
+  const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+  const inWeek = (state, mon) => state.sessions
+    .filter((s) => s.date >= mon && s.date <= addDays(mon, 6))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.venue.localeCompare(b.venue));
 
-  // Todos los puestos de la semana: día + turno + lugar.
-  function slots(state, week) {
-    const out = [];
-    for (let day = 0; day < 7; day++)
-      for (const shift of state.shifts) if (shift.days.includes(day))
-        for (const place of state.places) {
-          const k = key(day, shift.id, place.id);
-          out.push({ day, shift, place, key: k, people: week[k] || [] });
-        }
+  function shuffle(list, rnd) {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  // Empareja equipos al azar evitando repetir rivales. Si son impares, uno descansa.
+  function makeGames(state, teamIds, rnd = Math.random) {
+    const met = {}, played = {};
+    for (const s of state.sessions) for (const g of s.games) {
+      const k = [g.home, g.away].sort().join('|');
+      met[k] = (met[k] || 0) + 1;
+      for (const t of [g.home, g.away]) played[t] = (played[t] || 0) + 1;
+    }
+    let best = null;
+    for (let n = 0; n < 300; n++) {
+      const order = shuffle(teamIds, rnd);
+      let rest = null, cost = 0;
+      if (order.length % 2) { // descansa quien más ha jugado
+        rest = order.reduce((a, b) => (played[b] || 0) > (played[a] || 0) ? b : a);
+        order.splice(order.indexOf(rest), 1);
+      }
+      const pairs = [];
+      for (let i = 0; i < order.length; i += 2) {
+        cost += (met[[order[i], order[i + 1]].sort().join('|')] || 0) ** 2;
+        pairs.push({ home: order[i], away: order[i + 1] });
+      }
+      if (!best || cost < best.cost) best = { cost, pairs, rest };
+      if (!cost) break;
+    }
+    return best;
+  }
+
+  // ---------- Árbitros ----------
+  // Motivo por el que un árbitro no debería ir a una sede, o null si puede.
+  function blocker(state, ref, session) {
+    if (!ref.active) return 'no disponible';
+    if (ref.off.includes(weekday(session.date))) return 'día libre';
+    const other = state.sessions.find((s) => s !== session && s.date === session.date && s.refs.includes(ref.id));
+    return other ? `ya va a ${other.venue}` : null;
+  }
+  function refLoad(state, sessions) {
+    const load = Object.fromEntries(state.refs.map((r) => [r.id, 0]));
+    for (const s of sessions) for (const id of s.refs) if (id in load) load[id] += Math.max(1, s.games.length);
+    return load;
+  }
+  // Completa cada sede sin tocar lo ya asignado. Una sede por árbitro y día;
+  // primero quien lleva menos partidos en la semana y, a igualdad, en total.
+  function assignRefs(state, mon) {
+    const next = { ...state, sessions: state.sessions.map((s) => ({ ...s, refs: [...s.refs] })) };
+    const week = inWeek(next, mon);
+    const load = refLoad(next, week), total = refLoad(next, next.sessions);
+    for (const s of [...week].sort((a, b) => a.date.localeCompare(b.date) || b.games.length - a.games.length))
+      while (s.refs.length < s.need) {
+        const free = next.refs.filter((r) => !s.refs.includes(r.id) && !blocker(next, r, s));
+        if (!free.length) break;
+        free.sort((a, b) => load[a.id] - load[b.id] || total[a.id] - total[b.id]);
+        const id = free[0].id, n = Math.max(1, s.games.length);
+        s.refs.push(id); load[id] += n; total[id] += n;
+      }
+    return next;
+  }
+
+  // ---------- Avisos ----------
+  function warnings(state, mon, today = '') {
+    const out = [], week = inWeek(state, mon);
+    const ref = Object.fromEntries(state.refs.map((r) => [r.id, r]));
+    const team = Object.fromEntries(state.teams.map((t) => [t.id, t.name]));
+    const add = (type, ids, text) => out.push({ type, ids, text });
+    for (const s of week) {
+      const miss = s.need - s.refs.length;
+      if (miss > 0) add('gap', [s.id], `${s.venue}, ${DAYS[weekday(s.date)].toLowerCase()}: ${miss === 1 ? 'falta 1 árbitro' : `faltan ${miss} árbitros`}.`);
+      if (!s.games.length) add('gap', [s.id], `${s.venue} todavía no tiene partidos.`);
+      for (const id of s.refs) {
+        if (ref[id].off.includes(weekday(s.date))) add('error', [s.id], `${ref[id].name} tiene libre ese día y está en ${s.venue}.`);
+        else if (!ref[id].active && s.date >= today) add('error', [s.id], `${ref[id].name} no está disponible y está en ${s.venue}.`);
+      }
+      const g = schedule(s);
+      for (let i = 1; i < g.length; i++) if (g[i].start < g[i - 1].end)
+        add('error', [s.id], `En ${s.venue}, el partido de las ${clock(g[i].start)} empieza antes de que acabe el anterior.`);
+    }
+    for (let i = 0; i < week.length; i++) for (let j = i + 1; j < week.length; j++) {
+      const a = week[i], b = week[j];
+      if (a.date !== b.date || !overlaps(span(a), span(b))) continue;
+      for (const id of a.refs) if (b.refs.includes(id))
+        add('error', [a.id, b.id], `${ref[id].name} está en ${a.venue} y en ${b.venue} a la misma hora.`);
+    }
+    const seen = {};
+    for (const s of week) for (const g of schedule(s)) for (const t of [g.home, g.away]) {
+      const k = `${s.date}|${t}`;
+      for (const o of seen[k] || []) if (overlaps(o.g, g))
+        add('error', [...new Set([o.s.id, s.id])], `${team[t]} tiene dos partidos a la misma hora (${clock(g.start)}).`);
+      (seen[k] = seen[k] || []).push({ s, g });
+    }
     return out;
   }
 
-  function personLoad(state, week) {
-    const load = {};
-    for (const p of state.people) load[p.id] = { hours: 0, items: [], places: {} };
-    for (const s of slots(state, week)) for (const id of s.people) {
-      const l = load[id];
-      if (!l) continue;
-      l.hours += hours(s.shift);
-      l.items.push({ ...span(s.day, s.shift), slot: s });
-      l.places[s.place.id] = (l.places[s.place.id] || 0) + 1;
-    }
-    return load;
+  // ---------- Texto para compartir ----------
+  function sessionText(state, s) {
+    const team = Object.fromEntries(state.teams.map((t) => [t.id, t.name]));
+    const ref = Object.fromEntries(state.refs.map((r) => [r.id, r.name]));
+    return [`*Sede: ${s.venue}*`, `Fecha: ${longDate(s.date)}`, s.league && `Liga: ${s.league}`,
+      `Árbitros: ${s.refs.map((id) => ref[id]).join(', ') || 'por definir'}`,
+      ...schedule(s).map((g) => `${clock(g.start)} ${team[g.home]} vs ${team[g.away]}`)].filter(Boolean).join('\n');
   }
 
-  const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+  // ---------- Leer texto (WhatsApp, Meta AI o dictado) ----------
+  const WORDS = { una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
+  const T = '(\\d{1,2})(?:[:.](\\d{2}))?\\s*(a\\.?\\s?m\\b\\.?|p\\.?\\s?m\\b\\.?|de la manana|de la tarde|de la noche|h(?:rs?|oras)?\\b\\.?)?';
 
-  // Motivo por el que alguien no debería ir a un puesto, o null si puede.
-  function blocker(person, slot, load) {
-    if (slot.people.includes(person.id)) return 'ya está aquí';
-    if (person.off.includes(slot.day)) return 'día libre';
-    const sp = span(slot.day, slot.shift);
-    if (load[person.id].items.some((i) => overlaps(i, sp))) return 'ocupado/a';
-    if (person.max && load[person.id].hours + hours(slot.shift) > person.max) return 'máximo de horas';
+  function minutesOf(h, m, suf) {
+    let n = +h; const min = +(m || 0);
+    if (n > 23 || min > 59) return null;
+    const pm = suf && /^p|tarde|noche/.test(suf), am = suf && /^a|manana/.test(suf);
+    if (pm && n < 12) n += 12;
+    else if (am && n === 12) n = 0;
+    else if (!suf && n >= 1 && n <= 6 && h[0] !== '0') n += 12; // "a las 4" es de la tarde
+    return n * 60 + min;
+  }
+  function parseTime(text) {
+    const p = plain(text).replace(/\b(una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b/g, (w) => WORDS[w])
+      .replace(/(\d{1,2}) y media/, '$1:30').replace(/^(?:a )?las? /, '').trim();
+    const m = p.match(new RegExp(`^${T}\\s*$`));
+    return m ? minutesOf(m[1], m[2], m[3]) : null;
+  }
+  function parseDate(text, today) {
+    const p = plain(text).replace(/[.,]+$/, '').trim();
+    const valid = (y, m, d) => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? iso(x) : null; };
+    const noYear = (m, d) => {
+      const y = toDate(today).getFullYear(), r = valid(y, m, d);
+      return r && r < addDays(today, -60) ? valid(y + 1, m, d) : r;
+    };
+    if (p === 'hoy') return today;
+    if (p === 'manana') return addDays(today, 1);
+    const wd = '(?:(?:el|este|proximo) )*(?:(?:domingo|lunes|martes|miercoles|jueves|viernes|sabado),? ?)?(?:el )?';
+    let m = p.match(new RegExp(`^${wd}(\\d{1,2})[/.-](\\d{1,2})(?:[/.-](\\d{2}|\\d{4}))?$`));
+    if (m) return m[3] ? valid(m[3].length === 2 ? 2000 + +m[3] : +m[3], m[2] - 1, +m[1]) : noYear(m[2] - 1, +m[1]);
+    m = p.match(new RegExp(`^${wd}(\\d{1,2})(?: de)? ([a-z]{3,10})(?:(?: del?)? (\\d{4}))?$`));
+    if (m) {
+      const month = m[2] === 'setiembre' ? 8 : MONTHS.findIndex((x) => x === m[2] || x.slice(0, 3) === m[2]);
+      if (month >= 0) return m[3] ? valid(+m[3], month, +m[1]) : noYear(month, +m[1]);
+    }
+    m = p.match(/^(?:(?:el|este|proximo) )*(domingo|lunes|martes|miercoles|jueves|viernes|sabado)(?: (\d{1,2}))?$/);
+    if (m) {
+      const day = DAYS.findIndex((x) => plain(x) === m[1]);
+      for (let i = 0; i < 62; i++) {
+        const d = addDays(today, i);
+        if (m[2] ? toDate(d).getDate() === +m[2] : weekday(d) === day) return d;
+      }
+    }
     return null;
   }
 
-  // Llena los huecos sin tocar lo ya asignado: primero quien lleva menos horas
-  // y, a igualdad, quien ha estado menos veces en ese lugar.
-  function autoFill(state, week) {
-    const next = {};
-    for (const k in week) next[k] = [...week[k]];
-    const load = personLoad(state, next);
-    for (const slot of slots(state, next)) {
-      while (slot.people.length < slot.place.need) {
-        const free = state.people.filter((p) => !blocker(p, slot, load));
-        if (!free.length) break;
-        const times = (p) => load[p.id].places[slot.place.id] || 0;
-        free.sort((a, b) => load[a.id].hours - load[b.id].hours || times(a) - times(b));
-        const id = free[0].id;
-        slot.people = next[slot.key] = [...slot.people, id];
-        load[id].hours += hours(slot.shift);
-        load[id].items.push({ ...span(slot.day, slot.shift), slot });
-        load[id].places[slot.place.id] = times(free[0]) + 1;
+  const KEYS = 'sede|fecha|dia|liga|categoria|torneo|inicio|hora de inicio|hora|empieza|duracion|arbitros?|equipos?|lugar|cancha|gimnasio';
+  const VS = /\s+(?:vs?\.?|versus|contra)\s+/i;
+
+  function lines(text) {
+    const out = [];
+    for (let raw of text.normalize('NFC').split(/\r?\n/)) {
+      raw = raw.replace(/[\u200e\u200f\u202a-\u202e\ufeff*_]/g, '').replace(/[\u202f\u00a0]/g, ' ')
+        // "[22/12/26, 9:41:02] Ana: " o "22/12/2026, 9:41 p. m. - Ana: "
+        .replace(/^\[?\d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?\s?m\.?)?\]?\s*(?:-\s*)?[^:]{1,60}:\s/i, '')
+        .replace(/\s+coma\s+/gi, ', ').trim();
+      // Dictado en una sola frase: "sede Norte fecha domingo inicio 9 partido Toros contra Leones"
+      const marks = [...plain(raw).matchAll(/(^|\s)(sede|fecha|liga|inicio|duracion|arbitros|equipos|partido)(?=\s|:)/g)];
+      if (marks.length >= 3) {
+        const at = marks.map((m) => m.index + m[1].length);
+        if (at[0] > 0) out.push(raw.slice(0, at[0]));
+        at.forEach((a, i) => out.push(raw.slice(a, at[i + 1])));
+      } else out.push(raw);
+    }
+    return out.map((l) => l.replace(/^\s*(?:[-•·▪]\s*|\d{1,2}[.)]\s+)/, '').replace(/[,;.\s]+$/, '').trim()).filter(Boolean);
+  }
+
+  function parseGame(line) {
+    let s = line.replace(/^partido\s*\d*\s*[:.\-–]?\s*/i, ''), at = null, end = null;
+    const p = plain(s);
+    const range = p.match(new RegExp(`^(?:de )?${T}\\s*(?:-|–|a)\\s*${T}\\s*[:|\\-–]?\\s*`));
+    const one = p.match(new RegExp(`^(?:a las? )?${T}\\s*[:|\\-–]?\\s*`));
+    const tail = p.match(new RegExp(`[\\s,(\\-–]+(?:a las? )?${T}\\)?$`));
+    if (range) {
+      end = minutesOf(range[4], range[5], range[6]);
+      at = minutesOf(range[1], range[2], range[3] || (range[6] && +range[1] <= +range[4] && +range[1] !== 12 && +range[4] !== 12 ? range[6] : ''));
+      s = s.slice(range[0].length);
+    } else if (one && (one[2] || one[3] || /^a las? /.test(p))) { at = minutesOf(one[1], one[2], one[3]); s = s.slice(one[0].length); }
+    else if (tail && (tail[2] || tail[3] || /a las? \d/.test(tail[0]))) { at = minutesOf(tail[1], tail[2], tail[3]); s = s.slice(0, tail.index); }
+    const t = s.split(VS).map((x) => x.trim());
+    if (t.length !== 2 || t.some((x) => !x || x.length > 40) || same(t[0], t[1])) return null;
+    return { home: t[0], away: t[1], at, end };
+  }
+  function names(rest, kind) {
+    const parts = rest.split(/[,;/]/);
+    if (kind === 'refs' || parts.length > 1) parts.push(...parts.pop().split(/\s+y\s+/i));
+    return parts.map((x) => x.trim()).filter((x) => x && x.length <= 40);
+  }
+
+  function parseText(text, today) {
+    const res = { sessions: [], teams: [], refs: [], unknown: [] };
+    let cur = null, date = null, league = '', list = null, expect = null;
+    const open = (venue) => { cur = { venue, date, league, start: null, dur: null, need: 3, refs: [], teams: [], games: [] }; res.sessions.push(cur); };
+    const setDate = (d) => {
+      date = d;
+      if (cur && !cur.games.length && !cur.teams.length) cur.date = d;
+      else if (cur && cur.date !== d) open(cur.venue); // otra fecha en la misma sede
+    };
+    const addNames = (kind, rest) => {
+      for (const n of names(rest, kind)) {
+        if (kind === 'refs') { res.refs.push(n); if (cur) cur.refs.push(n); }
+        else { res.teams.push({ name: n, league }); if (cur) cur.teams.push(n); }
+      }
+    };
+    const handle = (key, rest, line) => {
+      if (key === 'venue') open(rest);
+      else if (key === 'date') { const d = parseDate(rest, today); if (d) setDate(d); else res.unknown.push(line); }
+      else if (key === 'league') {
+        league = rest;
+        if (cur && !cur.games.length && !cur.teams.length) cur.league = rest;
+      } else if (key === 'start') {
+        const t = parseTime(rest);
+        if (t == null) res.unknown.push(line);
+        else { if (!cur) open('Sede sin nombre'); cur.start = t; }
+      } else if (key === 'dur') {
+        const n = parseInt(rest, 10), min = /hora/.test(plain(rest)) ? (n || 1) * 60 : n;
+        if (min >= 10 && min <= 240 && cur) cur.dur = min; else res.unknown.push(line);
+      } else if (/^\d+$/.test(rest)) {
+        if (key === 'refs' && cur && +rest >= 1 && +rest <= 20) cur.need = +rest; else res.unknown.push(line);
+      } else { list = key; addNames(key, rest); }
+    };
+    for (const line of lines(text)) {
+      const p = plain(line);
+      if (VS.test(line)) {
+        const g = parseGame(line);
+        if (g) { if (!cur) open('Sede sin nombre'); cur.games.push(g); } else res.unknown.push(line);
+        list = expect = null; continue;
+      }
+      const k = p.match(new RegExp(`^(${KEYS})(?=$|[\\s:])\\s*[:\\-–]?\\s*`));
+      if (k) {
+        list = expect = null;
+        const w = k[1], colon = /[:\-–]\s*$/.test(k[0]);
+        const key = /^(sede|lugar|cancha|gimnasio)$/.test(w) ? 'venue' : /^(fecha|dia)$/.test(w) ? 'date' : /^(liga|categoria|torneo)$/.test(w) ? 'league'
+          : w === 'duracion' ? 'dur' : /^arb/.test(w) ? 'refs' : /^equ/.test(w) ? 'teams' : 'start';
+        // "Gimnasio Municipal" es el nombre completo de la sede
+        const rest = /^(cancha|gimnasio)$/.test(w) && !colon ? line : line.slice(k[0].length).trim();
+        if (rest) handle(key, rest, line);
+        else if (key === 'refs' || key === 'teams') list = key;
+        else expect = key;
+        continue;
+      }
+      if (expect) { const e = expect; expect = null; handle(e, line, line); continue; }
+      const d = parseDate(line, today);
+      if (d) { list = null; setDate(d); continue; }
+      const t = parseTime(line);
+      if (t != null && cur && !cur.games.length && !/^\d+$/.test(p)) { cur.start = t; list = null; continue; }
+      if (list) { addNames(list, line); continue; }
+      res.unknown.push(line);
+    }
+    const sunday = addDays(today, (7 - weekday(today)) % 7);
+    for (const s of res.sessions) {
+      s.guessed = !s.date;
+      s.date = s.date || sunday;
+      if (!s.games.length) // solo vino la lista de equipos: se enfrentan en el orden dado
+        for (let i = 0; i + 1 < s.teams.length; i += 2) s.games.push({ home: s.teams[i], away: s.teams[i + 1], at: null, end: null });
+      s.rest = s.teams.length % 2 && s.games.length === (s.teams.length - 1) / 2 ? s.teams[s.teams.length - 1] : null;
+      let prev = null, gap = null;
+      for (const g of s.games) {
+        if (g.at == null) { prev = null; continue; }
+        if (prev != null && g.at < prev && g.at < 720) g.at += 720; // 12:00, luego "1:00"
+        if (g.end != null && g.end <= g.at) g.end += 720;
+        if (prev != null && g.at > prev) gap = gap == null ? g.at - prev : Math.min(gap, g.at - prev);
+        prev = g.at;
+      }
+      const ranged = s.games.find((g) => g.end != null);
+      const dur = s.dur || (ranged ? ranged.end - ranged.at : gap) || 60;
+      s.dur = dur >= 10 && dur <= 240 ? dur : 60;
+      const first = s.games.length ? s.games[0].at : null;
+      s.start = toHHMM(first ?? s.start ?? 540);
+      let next = toMin(s.start);
+      for (const g of s.games) {
+        const at = g.at ?? next;
+        if (at === next) g.at = null;
+        delete g.end;
+        next = at + s.dur;
+      }
+    }
+    return res;
+  }
+
+  // Suma lo leído a los datos; no duplica equipos, árbitros, sedes ni partidos.
+  function applyImport(state, parsed, uid) {
+    const next = structuredClone(state);
+    const refId = (name) => {
+      let r = next.refs.find((x) => same(x.name, name));
+      if (!r) next.refs.push(r = { id: uid(), name, active: true, off: [] });
+      return r.id;
+    };
+    const teamId = (name, league) => {
+      let t = next.teams.find((x) => same(x.name, name) && (!league || same(x.league, league)));
+      if (!t) {
+        const known = next.teams.find((x) => same(x.league, league || ''));
+        next.teams.push(t = { id: uid(), name, league: known ? known.league : league || '' });
+      }
+      return t.id;
+    };
+    parsed.refs.forEach(refId);
+    parsed.teams.forEach((t) => teamId(t.name, t.league));
+    for (const p of parsed.sessions) {
+      let s = next.sessions.find((x) => x.date === p.date && same(x.venue, p.venue));
+      const fresh = !s;
+      if (fresh) next.sessions.push(s = { id: uid(), venue: p.venue, date: p.date, league: p.league, start: p.start, dur: p.dur, need: p.need, refs: [], games: [] });
+      for (const n of p.refs) { const id = refId(n); if (!s.refs.includes(id)) s.refs.push(id); }
+      s.need = Math.max(s.need, s.refs.length);
+      let t = toMin(p.start);
+      for (const g of p.games) {
+        const start = g.at ?? t; t = start + p.dur;
+        const home = teamId(g.home, p.league), away = teamId(g.away, p.league);
+        if (s.games.some((x) => [x.home, x.away].includes(home) && [x.home, x.away].includes(away))) continue;
+        s.games.push({ id: uid(), home, away, at: fresh ? g.at : start });
       }
     }
     return next;
   }
 
-  function warnings(state, week) {
-    const out = [];
-    const load = personLoad(state, week);
-    for (const p of state.people) {
-      const { items, hours: h } = load[p.id];
-      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++)
-        if (overlaps(items[i], items[j])) {
-          const a = items[i].slot, b = items[j].slot;
-          out.push({ type: 'error', keys: [a.key, b.key], person: p.id,
-            text: `${p.name} coincide en ${a.place.name} (${DAYS[a.day]}, ${a.shift.name}) y ${b.place.name} (${DAYS[b.day]}, ${b.shift.name}).` });
-        }
-      for (const i of items) if (p.off.includes(i.slot.day))
-        out.push({ type: 'error', keys: [i.slot.key], person: p.id,
-          text: `${p.name} tiene libre el ${DAYS[i.slot.day].toLowerCase()} y está en ${i.slot.place.name}.` });
-      if (p.max && h > p.max)
-        out.push({ type: 'error', keys: [], person: p.id, text: `${p.name} suma ${h} h y su máximo es ${p.max} h.` });
-    }
-    const missing = Array(7).fill(0);
-    for (const s of slots(state, week)) missing[s.day] += Math.max(0, s.place.need - s.people.length);
-    missing.forEach((n, d) => {
-      if (n) out.push({ type: 'gap', keys: [], text: `${DAYS[d]}: ${n === 1 ? 'falta 1 persona' : `faltan ${n} personas`}.` });
-    });
-    return out;
-  }
-
-  function csv(state, week) {
-    const name = Object.fromEntries(state.people.map((p) => [p.id, p.name]));
-    // El apóstrofo evita que Excel interprete un nombre como fórmula.
-    const cell = (v) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-    const rows = [['Día', 'Turno', 'Inicio', 'Fin', 'Lugar', 'Personas', 'Faltan']];
-    for (const s of slots(state, week))
-      rows.push([DAYS[s.day], s.shift.name, s.shift.start, s.shift.end, s.place.name,
-        s.people.map((id) => name[id]).join(', '), Math.max(0, s.place.need - s.people.length)]);
-    return '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
-  }
-
-  const api = { DAYS, key, hours, slots, personLoad, blocker, autoFill, warnings, csv };
+  const api = { DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(globalThis);
