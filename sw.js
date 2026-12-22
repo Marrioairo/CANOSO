@@ -1,13 +1,13 @@
 // Permite usar la app sin internet y recibir textos con "Compartir".
 // Cambia VERSION cada vez que se publique una versión nueva.
-const VERSION = 'basket-reef-5';
-const FILES = ['./', 'index.html', 'styles.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'fonts/graduate.woff2', 'fonts/dseg7.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-180.png'];
+const VERSION = 'canoso-1';
+const FILES = ['./', 'index.html', 'styles.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'fonts/rubik.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('basket-reef-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^(basket-reef|canoso)-/.test(k) && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Lo compartido se queda en el teléfono: no se envía a ningún servidor.

@@ -214,11 +214,11 @@
   }
   // Completa cada grupo sin tocar lo ya asignado. Un grupo por persona y día;
   // primero quien lleva menos partidos en la semana y, a igualdad, en total.
-  function assignRefs(state, mon) {
+  function assignRefs(state, mon, only) { // only: id de una sola sede
     const next = { ...state, sessions: state.sessions.map((s) => ({ ...s, crews: s.crews.map((c) => ({ ...c, refs: [...c.refs] })) })) };
     const week = inWeek(next, mon);
     const load = refLoad(next, week), total = refLoad(next, next.sessions);
-    const jobs = week.flatMap((s) => crews(s).map((c, i) => ({ s, i, crew: s.crews[i], n: Math.max(1, c.games) })));
+    const jobs = week.filter((s) => !only || s.id === only).flatMap((s) => crews(s).map((c, i) => ({ s, i, crew: s.crews[i], n: Math.max(1, c.games) })));
     jobs.sort((a, b) => a.s.date.localeCompare(b.s.date) || b.n - a.n);
     const pick = ({ s, i, crew, n }) => {
       const free = next.refs.filter((r) => !members(crew).includes(r.id) && !blocker(next, r, s, i));
