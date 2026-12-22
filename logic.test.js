@@ -196,3 +196,17 @@ test('intercambia equipos y encuentros', () => {
   st.sessions[0].games[0].hs = 5; st.sessions[0].games[0].as = 3;
   assert.equal(L.swapTeam(st, 'g1', 'home', 't5'), null); // ya jugado
 });
+
+test('FIBA: perder por default da 0 puntos y queda 20-0', () => {
+  const st = league(4, [['t1', 't2'], ['t3', 't4', 60, 50]]), g = st.sessions[0].games[0];
+  L.setDefault(g, 'away');
+  const r = Object.fromEntries(L.standings(st, 'Libre').map((x) => [x.id, x]));
+  assert.deepEqual([g.hs, g.as, r.t1.pts, r.t2.pts, r.t4.pts, r.t2.pc], [20, 0, 2, 0, 1, 20]);
+  L.setDefault(g, ''); assert.ok(!L.played(g) && !('df' in g));
+});
+test('FIBA: al separar a uno, el resto se desempata otra vez entre ellos', () => {
+  // t1, t2 y t3 se ganan en ciclo. Diferencias: t1 +8, t2 -4, t3 -4; entre t2 y t3 ganó t2,
+  // aunque t3 anotó más puntos entre los tres.
+  const st = league(3, [['t1', 't2', 60, 50], ['t2', 't3', 56, 50], ['t3', 't1', 72, 70]]);
+  assert.deepEqual(L.standings(st, 'Libre').map((x) => x.id), ['t1', 't2', 't3']);
+});

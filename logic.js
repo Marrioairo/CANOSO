@@ -126,27 +126,39 @@
   }
   function tally(ids, games) {
     const t = Object.fromEntries(ids.map((id) => [id, { id, pj: 0, g: 0, p: 0, pf: 0, pc: 0, pts: 0 }]));
-    for (const x of games) for (const [me, him, a, b] of [[x.home, x.away, x.hs, x.as], [x.away, x.home, x.as, x.hs]]) {
+    for (const x of games) for (const [me, him, a, b, absent] of [[x.home, x.away, x.hs, x.as, x.df === 'home'], [x.away, x.home, x.as, x.hs, x.df === 'away']]) {
       if (!t[me] || !t[him]) continue;
       const r = t[me];
       r.pj++; r.pf += a; r.pc += b;
-      if (a > b) { r.g++; r.pts += 2; } else { r.p++; r.pts++; }
+      if (a > b) { r.g++; r.pts += 2; } else { r.p++; if (!absent) r.pts++; }
     }
     return t;
   }
-  // 2 puntos por ganar y 1 por perder. Empates: partidos entre los empatados,
-  // su diferencia de puntos, la diferencia general y los puntos a favor.
+  // Desempate FIBA: entre los empatados cuentan sus resultados, su diferencia y sus
+  // puntos a favor; luego la diferencia y los puntos generales. En cuanto un criterio
+  // separa a alguien, se vuelve a empezar con los que siguen empatados.
+  function untie(rows, games, names) {
+    if (rows.length < 2) return rows;
+    const mini = tally(rows.map((r) => r.id), games);
+    const rules = [(r) => mini[r.id].g - mini[r.id].p, (r) => mini[r.id].pf - mini[r.id].pc, (r) => mini[r.id].pf, (r) => r.pf - r.pc, (r) => r.pf];
+    for (const rule of rules) {
+      const values = [...new Set(rows.map(rule))].sort((a, b) => b - a);
+      if (values.length > 1) return values.flatMap((v) => untie(rows.filter((r) => rule(r) === v), games, names));
+    }
+    return [...rows].sort((a, b) => names[a.id].localeCompare(names[b.id]));
+  }
+  // Puntos FIBA: 2 por ganar, 1 por perder y 0 por perder por default (20-0).
   function standings(state, name) {
     const games = leagueGames(state, name).filter((g) => !g.po && played(g));
     const teams = state.teams.filter((t) => t.league === name);
     const names = Object.fromEntries(teams.map((t) => [t.id, t.name]));
-    const rows = Object.values(tally(teams.map((t) => t.id), games)), groups = {};
-    for (const r of rows) (groups[r.pts] = groups[r.pts] || []).push(r);
-    return Object.keys(groups).sort((a, b) => b - a).flatMap((k) => {
-      const mini = tally(groups[k].map((r) => r.id), games), dif = (r) => r.pf - r.pc;
-      return groups[k].sort((a, b) => mini[b.id].pts - mini[a.id].pts || dif(mini[b.id]) - dif(mini[a.id])
-        || dif(b) - dif(a) || b.pf - a.pf || names[a.id].localeCompare(names[b.id]));
-    });
+    const rows = Object.values(tally(teams.map((t) => t.id), games));
+    return [...new Set(rows.map((r) => r.pts))].sort((a, b) => b - a).flatMap((p) => untie(rows.filter((r) => r.pts === p), games, names));
+  }
+  // Marca qué lado perdió por default ('home' o 'away'), o lo quita con ''.
+  function setDefault(g, side) {
+    delete g.df;
+    if (side) { g.df = side; g.hs = side === 'home' ? 0 : 20; g.as = side === 'away' ? 0 : 20; } else g.hs = g.as = null;
   }
   const weeksPlayed = (state, name) => new Set(leagueGames(state, name).filter((g) => !g.po && played(g)).map((g) => monday(g.date))).size;
 
@@ -545,6 +557,6 @@
     return next;
   }
 
-  const api = { played, swapTeam, swapGames, leagueOf, leagueGames, standings, weeksPlayed, bracket, pendingTies, tableText, bracketText, crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
+  const api = { setDefault, played, swapTeam, swapGames, leagueOf, leagueGames, standings, weeksPlayed, bracket, pendingTies, tableText, bracketText, crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(globalThis);

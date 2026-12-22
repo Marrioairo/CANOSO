@@ -31,7 +31,8 @@ function clean(s) {
       crews: (Array.isArray(x.crews) && x.crews.length ? x.crews : [{ refs: x.refs }]).map((c) => ({
         at: c.at == null ? null : num(c.at, 0, 2879, 0), refs: (c.refs || []).filter((id) => refs.has(id)), scorer: refs.has(c.scorer) ? c.scorer : null })),
       games: (x.games || []).filter((g) => teams.has(g.home) && teams.has(g.away)).map((g) => ({ id: String(g.id), home: g.home, away: g.away, at: g.at == null ? null : num(g.at, 0, 2879, 0),
-        hs: score(g.hs), as: score(g.as), ...(/^(pi|qf|sf|f)[0-3]$/.test(g.po) ? { po: g.po } : {}) })),
+        hs: score(g.hs), as: score(g.as), ...(/^(pi|qf|sf|f)[0-3]$/.test(g.po) ? { po: g.po } : {}),
+        ...((g.df === 'home' && g.hs === 0 && g.as === 20) || (g.df === 'away' && g.hs === 20 && g.as === 0) ? { df: g.df } : {}) })),
     })),
   };
 }
@@ -74,7 +75,7 @@ const crewLines = (s) => L.crews(s).map((c) => {
 
 function gameRow(s, x) {
   const line = (id, k) => `<label class="team ${L.played(x) && x[k] > x[k === 'hs' ? 'as' : 'hs'] ? 'won' : ''}"><span>${esc(teamName(id))}</span><input type="number" inputmode="numeric" min="0" max="300" id="${k}-${x.id}" data-score="${x.id}|${k}" value="${x[k] ?? ''}" aria-label="Puntos de ${esc(teamName(id))}"></label>`;
-  return `<div class="game"><div><input type="time" data-game="${x.id}" id="g-${x.id}" value="${L.toHHMM(x.start)}" aria-label="Hora de ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}">${x.po ? `<small>${roundOf(x.po)}</small>` : ''}</div>
+  return `<div class="game"><div><input type="time" data-game="${x.id}" id="g-${x.id}" value="${L.toHHMM(x.start)}" aria-label="Hora de ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}">${x.po ? `<small>${roundOf(x.po)}</small>` : ''}${x.df ? '<small>Por default</small>' : ''}</div>
     <div>${line(x.home, 'hs')}${line(x.away, 'as')}</div><button data-act="edit" data-v="${x.id}" id="e-${x.id}" aria-expanded="${ui.edit === x.id}" aria-label="Cambiar ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}">⇄</button></div>${ui.edit === x.id ? gameEditor(s, x) : ''}`;
 }
 function gameEditor(s, x) {
@@ -85,7 +86,7 @@ function gameEditor(s, x) {
   const games = week.flatMap((o) => L.schedule(o).filter((y) => y.id !== x.id && !L.played(y)).map((y) => [y.id, `${teamName(y.home)} vs ${teamName(y.away)} (${o.venue}, ${day(o.date)}, ${L.clock(y.start)})`]));
   const near = state.sessions.filter((o) => o !== s && o.date >= L.addDays(s.date, -7) && o.date <= L.addDays(s.date, 28)).sort((a, b) => a.date.localeCompare(b.date)).map((o) => [o.id, `${o.venue}, ${day(o.date)}`]);
   const sel = (label, attrs, list, v) => `<label>${label}<select ${attrs}>${options(list, v)}</select></label>`;
-  return `<div class="editor">${done ? '<p>Ya tiene marcador. Para cambiar el encuentro, primero bórralo.</p>' : `
+  return `<div class="editor">${sel('Perdió por default', 'id="df" data-df', [['', 'Ninguno'], ['home', teamName(x.home)], ['away', teamName(x.away)]], x.df || '')}${done ? `<p>Ya tiene marcador. Para cambiar el encuentro, primero bórralo${x.df ? ' eligiendo “Ninguno”' : ''}.</p>` : `
     ${x.po ? '<p>Los equipos de playoffs salen de la tabla; aquí solo se cambia la sede o la hora.</p>' : `<p>Si eliges un equipo que ya juega esa semana, los dos cambian de lugar.</p>${sel('Equipo', `id="side-home" data-side="home"`, teams, x.home)}${sel('Contra', `id="side-away" data-side="away"`, teams, x.away)}`}
     ${games.length ? sel('Cambiar sede y hora con otro encuentro', 'id="swapWith"', [['', 'Elegir…'], ...games], '') : ''}
     ${near.length ? sel('Mover a otra sede', 'id="moveTo"', [['', 'Elegir…'], ...near], '') : ''}`}
@@ -199,7 +200,7 @@ const VIEWS = {
     return [
       `<h1>Ligas</h1>${all.length > 1 ? `<label class="card">Liga<select id="league">${options(all.map((x) => ['=' + x, leagueLabel(x)]), '=' + l)}</select></label>` : `<h2>${esc(leagueLabel(l))}</h2>`}`,
       `<div class="card"><b>${b ? (b.champion ? 'Temporada terminada' : 'En playoffs') : `Semana ${done} de ${info.weeks}`}</b><div class="weeks" aria-hidden="true">${Array.from({ length: info.weeks }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>${late ? `<p class="soft" style="margin:6px 0 0">${late === 1 ? 'Falta el marcador de 1 partido' : `Faltan los marcadores de ${late} partidos`}. Se anotan dentro de cada sede.</p>` : ''}</div>`,
-      `<h2>Tabla</h2><div class="card board"><table><thead><tr><th>#</th><th>Equipo</th><th>JJ</th><th>G</th><th>P</th><th>Dif</th><th>Pts</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${i === cut - 1 && rows.length > cut ? 'cut' : ''} ${bye && i === bye - 1 ? 'bye' : ''}"><td>${i + 1}</td><td>${esc(teamName(r.id))}</td><td>${r.pj}</td><td>${r.g}</td><td>${r.p}</td><td>${r.pf - r.pc}</td><td>${r.pts}</td></tr>`).join('')}</tbody></table></div><p class="soft">2 puntos por ganar y 1 por perder. Clasifican los primeros ${cut}${bye ? '; los 4 primeros pasan directo' : ''}.</p><button data-act="shareTable" data-v="${v}">Compartir tabla</button>`,
+      `<h2>Tabla</h2><div class="card board"><table><thead><tr><th>#</th><th>Equipo</th><th>JJ</th><th>G</th><th>P</th><th>Dif</th><th>Pts</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${i === cut - 1 && rows.length > cut ? 'cut' : ''} ${bye && i === bye - 1 ? 'bye' : ''}"><td>${i + 1}</td><td>${esc(teamName(r.id))}</td><td>${r.pj}</td><td>${r.g}</td><td>${r.p}</td><td>${r.pf - r.pc}</td><td>${r.pts}</td></tr>`).join('')}</tbody></table></div><p class="soft">Puntos FIBA: 2 por ganar, 1 por perder y 0 por perder por default. Clasifican los primeros ${cut}${bye ? '; los 4 primeros pasan directo' : ''}.</p><button data-act="shareTable" data-v="${v}">Compartir tabla</button>`,
       `<h2>Playoffs</h2>${po}`,
       `<h2>Reglas de la liga</h2><div class="card"><div class="two" style="margin:0"><label>Semanas de temporada<input type="number" min="1" max="52" inputmode="numeric" id="l-weeks" data-league="weeks" value="${info.weeks}"></label>
         ${b ? '' : `<label>Clasifican<select id="l-cut" data-league="cut">${options([4, 8, 12].map((n) => [String(n), cutName(n)]), String(info.cut))}</select></label><label class="wide">Cada cruce de playoffs<select id="l-best" data-league="best">${options([['1', 'A un partido'], ['3', 'Al mejor de 3']], String(info.best))}</select></label>`}
@@ -489,9 +490,14 @@ document.addEventListener('change', async (e) => {
   } else if (d.score) {
     const [id, k] = d.score.split('|'), { g } = findGame(id);
     g[k] = t.value === '' ? null : Math.min(300, Math.max(0, Math.round(+t.value) || 0));
+    delete g.df; // un marcador escrito a mano ya no es default
     t.value = g[k] ?? '';
     if (g.hs != null && g.hs === g.as) toast('En basket no hay empate: revisa el marcador. Así no cuenta en la tabla.');
     commit(true);
+  } else if (t.id === 'df') {
+    const { g } = findGame(ui.edit);
+    L.setDefault(g, t.value); commit();
+    toast(t.value ? `Queda 20-0. ${teamName(g[t.value])} no suma puntos.` : 'Default quitado. El partido queda sin marcador.');
   } else if (d.side) {
     const r = L.swapTeam(state, ui.edit, d.side, t.value);
     commit();
