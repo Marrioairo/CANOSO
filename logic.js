@@ -60,7 +60,7 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   }
-  // Empareja equipos al azar evitando repetir rivales. Si son impares, uno descansa.
+  // Empareja equipos al azar repitiendo rivales lo menos posible. Si son impares, uno descansa.
   function makeGames(state, teamIds, rnd = Math.random) {
     const met = {}, played = {};
     for (const s of state.sessions) for (const g of s.games) {
@@ -68,23 +68,120 @@
       met[k] = (met[k] || 0) + 1;
       for (const t of [g.home, g.away]) played[t] = (played[t] || 0) + 1;
     }
+    const cost = (a, b) => (met[a < b ? `${a}|${b}` : `${b}|${a}`] || 0) ** 2;
     let best = null;
-    for (let n = 0; n < 300; n++) {
+    for (let n = 0; n < 40 && !(best && !best.cost); n++) {
       const order = shuffle(teamIds, rnd);
-      let rest = null, cost = 0;
+      let rest = null;
       if (order.length % 2) { // descansa quien más ha jugado
         rest = order.reduce((a, b) => (played[b] || 0) > (played[a] || 0) ? b : a);
         order.splice(order.indexOf(rest), 1);
       }
-      const pairs = [];
-      for (let i = 0; i < order.length; i += 2) {
-        cost += (met[[order[i], order[i + 1]].sort().join('|')] || 0) ** 2;
-        pairs.push({ home: order[i], away: order[i + 1] });
+      const p = [];
+      for (let i = 0; i < order.length; i += 2) p.push([order[i], order[i + 1]]);
+      for (let better = true; better;) { // cruza parejas mientras haya menos repetidos
+        better = false;
+        for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) {
+          const [a, b] = p[i], [c, d] = p[j], now = cost(a, b) + cost(c, d);
+          if (cost(a, c) + cost(b, d) < now) { p[i] = [a, c]; p[j] = [b, d]; better = true; }
+          else if (cost(a, d) + cost(b, c) < now) { p[i] = [a, d]; p[j] = [b, c]; better = true; }
+        }
       }
-      if (!best || cost < best.cost) best = { cost, pairs, rest };
-      if (!cost) break;
+      const total = p.reduce((x, [a, b]) => x + cost(a, b), 0);
+      if (!best || total < best.cost) best = { cost: total, pairs: p.map(([home, away]) => ({ home, away })), rest };
     }
     return best;
+  }
+
+  // ---------- Intercambios ----------
+  const played = (g) => g.hs != null && g.as != null && g.hs !== g.as;
+  // Pone a otro equipo en un partido. Si ese equipo ya jugaba esa semana, los dos cambian de lugar.
+  // Devuelve el partido con el que se cruzó, true si solo se reemplazó, o null si no se puede.
+  function swapTeam(state, gameId, side, team) {
+    const home = state.sessions.find((s) => s.games.some((g) => g.id === gameId));
+    const g = home.games.find((x) => x.id === gameId), old = g[side], rival = side === 'home' ? 'away' : 'home';
+    if (g.po || played(g)) return null;
+    if (g[rival] === team) { g[rival] = old; g[side] = team; return true; }
+    const other = inWeek(state, monday(home.date)).sort((a, b) => (b.date === home.date) - (a.date === home.date))
+      .flatMap((s) => s.games).find((x) => x !== g && !x.po && !played(x) && (x.home === team || x.away === team));
+    if (other) {
+      if (other.home === old || other.away === old) return null; // quedaría contra sí mismo
+      other[other.home === team ? 'home' : 'away'] = old;
+    }
+    g[side] = team;
+    return other || true;
+  }
+  // Dos encuentros cambian de sede y hora entre sí.
+  function swapGames(state, idA, idB) {
+    const spot = (id) => { for (const s of state.sessions) { const i = s.games.findIndex((g) => g.id === id); if (i >= 0) return [s.games, i]; } };
+    const [la, a] = spot(idA), [lb, b] = spot(idB), ga = la[a], gb = lb[b];
+    la[a] = { ...gb, at: ga.at }; lb[b] = { ...ga, at: gb.at };
+  }
+
+  // ---------- Liga: tabla y playoffs ----------
+  const leagueOf = (state, name) => (state.leagues || []).find((l) => l.name === name);
+  function leagueGames(state, name) {
+    const mine = new Set(state.teams.filter((t) => t.league === name).map((t) => t.id)), from = (leagueOf(state, name) || {}).from || '';
+    return state.sessions.filter((s) => s.date >= from).flatMap((s) => s.games.filter((g) => mine.has(g.home) && mine.has(g.away)).map((g) => ({ ...g, date: s.date })));
+  }
+  function tally(ids, games) {
+    const t = Object.fromEntries(ids.map((id) => [id, { id, pj: 0, g: 0, p: 0, pf: 0, pc: 0, pts: 0 }]));
+    for (const x of games) for (const [me, him, a, b] of [[x.home, x.away, x.hs, x.as], [x.away, x.home, x.as, x.hs]]) {
+      if (!t[me] || !t[him]) continue;
+      const r = t[me];
+      r.pj++; r.pf += a; r.pc += b;
+      if (a > b) { r.g++; r.pts += 2; } else { r.p++; r.pts++; }
+    }
+    return t;
+  }
+  // 2 puntos por ganar y 1 por perder. Empates: partidos entre los empatados,
+  // su diferencia de puntos, la diferencia general y los puntos a favor.
+  function standings(state, name) {
+    const games = leagueGames(state, name).filter((g) => !g.po && played(g));
+    const teams = state.teams.filter((t) => t.league === name);
+    const names = Object.fromEntries(teams.map((t) => [t.id, t.name]));
+    const rows = Object.values(tally(teams.map((t) => t.id), games)), groups = {};
+    for (const r of rows) (groups[r.pts] = groups[r.pts] || []).push(r);
+    return Object.keys(groups).sort((a, b) => b - a).flatMap((k) => {
+      const mini = tally(groups[k].map((r) => r.id), games), dif = (r) => r.pf - r.pc;
+      return groups[k].sort((a, b) => mini[b.id].pts - mini[a.id].pts || dif(mini[b.id]) - dif(mini[a.id])
+        || dif(b) - dif(a) || b.pf - a.pf || names[a.id].localeCompare(names[b.id]));
+    });
+  }
+  const weeksPlayed = (state, name) => new Set(leagueGames(state, name).filter((g) => !g.po && played(g)).map((g) => monday(g.date))).size;
+
+  // Llave fija por posición. Con 12, los 4 primeros pasan directo y 5-12 juegan el play-in.
+  const ROUNDS = { pi: 'Play-in', qf: 'Cuartos de final', sf: 'Semifinales', f: 'Final' };
+  function bracket(state, name) {
+    const po = (leagueOf(state, name) || {}).playoffs;
+    if (!po) return null;
+    const games = leagueGames(state, name).filter((g) => g.po), seed = (n) => po.seeds[n - 1], rounds = [];
+    const add = (id, pairs) => {
+      const ties = pairs.map(([a, b], i) => {
+        const key = id + i;
+        const all = a && b ? games.filter((g) => g.po === key && [g.home, g.away].includes(a) && [g.home, g.away].includes(b)) : [];
+        const wins = (t) => all.filter((g) => played(g) && (g.hs > g.as ? g.home : g.away) === t).length;
+        const wa = wins(a), wb = wins(b), need = Math.ceil(po.best / 2);
+        return { key, a, b, games: all, wa, wb, winner: a && b ? wa >= need ? a : wb >= need ? b : null : null };
+      });
+      rounds.push({ id, name: ROUNDS[id], ties });
+      return ties.map((t) => t.winner);
+    };
+    let w;
+    if (po.cut === 4) w = add('sf', [[seed(1), seed(4)], [seed(2), seed(3)]]);
+    else {
+      let rival = [seed(8), seed(5), seed(7), seed(6)];
+      if (po.cut === 12) rival = add('pi', [[seed(8), seed(9)], [seed(5), seed(12)], [seed(7), seed(10)], [seed(6), seed(11)]]);
+      const q = add('qf', [[seed(1), rival[0]], [seed(4), rival[1]], [seed(2), rival[2]], [seed(3), rival[3]]]);
+      w = add('sf', [[q[0], q[1]], [q[2], q[3]]]);
+    }
+    const [champion] = add('f', [[w[0], w[1]]]);
+    return { rounds, champion, seeds: po.seeds, best: po.best };
+  }
+  // Cruces ya definidos que todavía necesitan un partido programado.
+  function pendingTies(state, name) {
+    const b = bracket(state, name);
+    return b ? b.rounds.flatMap((r) => r.ties.filter((t) => t.a && t.b && !t.winner && t.games.every(played)).map((t) => ({ ...t, round: r.name }))) : [];
   }
 
   // ---------- Árbitros ----------
@@ -158,6 +255,14 @@
       for (const id of members(a.c)) if (members(b.c).includes(id))
         add('error', [a.s.id, b.s.id], `${ref[id].name} está en ${a.s.venue} y en ${b.s.venue} a la misma hora.`);
     }
+    const byTeam = Object.fromEntries(state.teams.map((t) => [t.id, t.league])), ties = {};
+    for (const s of week) for (const g of s.games) if (g.po) {
+      const l = byTeam[g.home];
+      if (s.date < ((leagueOf(state, l) || {}).from || '')) continue; // temporada pasada
+      if (!(l in ties)) { const b = bracket(state, l); ties[l] = b ? b.rounds.flatMap((r) => r.ties) : []; }
+      const t = ties[l].find((x) => x.key === g.po);
+      if (!t || !t.games.some((x) => x.id === g.id)) add('error', [s.id], `${team[g.home]} vs ${team[g.away]} ya no corresponde a los playoffs: cambió un resultado anterior.`);
+    }
     const seen = {};
     for (const s of week) for (const g of schedule(s)) for (const t of [g.home, g.away]) {
       const k = `${s.date}|${t}`;
@@ -176,6 +281,20 @@
       ...crews(s).flatMap((c) => [`Árbitros${s.crews.length > 1 ? ` ${hours(c)}` : ''}: ${c.refs.map((id) => ref[id]).join(', ') || 'por definir'}`,
         c.scorer && `Anota: ${ref[c.scorer]}`]),
       ...schedule(s).map((g) => `${clock(g.start)} ${team[g.home]} vs ${team[g.away]}`)].filter(Boolean).join('\n');
+  }
+
+  function tableText(state, name) {
+    const team = Object.fromEntries(state.teams.map((t) => [t.id, t.name]));
+    return [`*Tabla${name ? ` ${name}` : ''}*`, ...standings(state, name).map((r, i) => `${i + 1}. ${team[r.id]}: ${r.pts} pts (${r.g} G, ${r.p} P)`)].join('\n');
+  }
+  function bracketText(state, name) {
+    const team = Object.fromEntries(state.teams.map((t) => [t.id, t.name])), b = bracket(state, name);
+    const line = (t) => {
+      const last = b.best === 1 && t.games.find(played), at = (id) => last.home === id ? last.hs : last.as;
+      const score = last ? ` (${at(t.a)}-${at(t.b)})` : t.wa + t.wb ? ` (${t.wa}-${t.wb})` : '';
+      return `${team[t.a] || 'Por definir'} vs ${team[t.b] || 'Por definir'}${score}${t.winner ? `, pasa ${team[t.winner]}` : ''}`;
+    };
+    return [`*Playoffs${name ? ` ${name}` : ''}*`, ...b.rounds.flatMap((r) => ['', `*${r.name}*`, ...r.ties.map(line)]), b.champion && `\nCampeón: ${team[b.champion]}`].filter((x) => x != null).join('\n');
   }
 
   // ---------- Leer texto (WhatsApp, Meta AI o dictado) ----------
@@ -426,6 +545,6 @@
     return next;
   }
 
-  const api = { crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
+  const api = { played, swapTeam, swapGames, leagueOf, leagueGames, standings, weeksPlayed, bracket, pendingTies, tableText, bracketText, crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(globalThis);

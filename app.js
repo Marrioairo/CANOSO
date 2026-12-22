@@ -12,7 +12,15 @@ function clean(s) {
   if (!s || ![s.refs, s.teams, s.sessions].every(Array.isArray)) return null;
   const refs = new Set(s.refs.map((r) => r.id)), teams = new Set(s.teams.map((t) => t.id));
   const num = (v, min, max, def) => Number.isFinite(+v) ? Math.min(max, Math.max(min, Math.round(+v))) : def;
+  const score = (v) => v === '' || v == null || !Number.isFinite(+v) ? null : num(v, 0, 300, 0);
+  const pick = (v, list, def) => list.includes(+v) ? +v : def;
   return {
+    leagues: (Array.isArray(s.leagues) ? s.leagues : []).map((l) => {
+      const p = l.playoffs, cut = p && pick(p.cut, [4, 8, 12], 0);
+      const ok = cut && Array.isArray(p.seeds) && p.seeds.length === cut && p.seeds.every((id) => teams.has(id));
+      return { name: String(l.name || ''), weeks: num(l.weeks, 1, 52, 10), cut: pick(l.cut, [4, 8, 12], 8), best: pick(l.best, [1, 3], 1),
+        from: /^\d{4}-\d\d-\d\d$/.test(l.from) ? l.from : '', playoffs: ok ? { cut, best: pick(p.best, [1, 3], 1), seeds: p.seeds } : null };
+    }),
     refs: s.refs.map((r) => ({ id: String(r.id), name: String(r.name), active: r.active !== false, off: (Array.isArray(r.off) ? r.off : []).filter((d) => d >= 0 && d <= 6) })),
     teams: s.teams.map((t) => ({ id: String(t.id), name: String(t.name), league: String(t.league || '') })),
     sessions: s.sessions.filter((x) => /^\d{4}-\d\d-\d\d$/.test(x.date) && /^\d\d:\d\d$/.test(x.start)).map((x) => ({
@@ -22,21 +30,22 @@ function clean(s) {
       // las copias antiguas tenían un solo grupo en "refs"
       crews: (Array.isArray(x.crews) && x.crews.length ? x.crews : [{ refs: x.refs }]).map((c) => ({
         at: c.at == null ? null : num(c.at, 0, 2879, 0), refs: (c.refs || []).filter((id) => refs.has(id)), scorer: refs.has(c.scorer) ? c.scorer : null })),
-      games: (x.games || []).filter((g) => teams.has(g.home) && teams.has(g.away)).map((g) => ({ id: String(g.id), home: g.home, away: g.away, at: g.at == null ? null : num(g.at, 0, 2879, 0) })),
+      games: (x.games || []).filter((g) => teams.has(g.home) && teams.has(g.away)).map((g) => ({ id: String(g.id), home: g.home, away: g.away, at: g.at == null ? null : num(g.at, 0, 2879, 0),
+        hs: score(g.hs), as: score(g.as), ...(/^(pi|qf|sf|f)[0-3]$/.test(g.po) ? { po: g.po } : {}) })),
     })),
   };
 }
 function load() {
   try { return clean(JSON.parse(localStorage.getItem(STORE))); } catch { return null; }
 }
-let state = load() || { refs: [], teams: [], sessions: [] };
+let state = load() || clean({ refs: [], teams: [], sessions: [] });
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch { toast('No se pudo guardar en este dispositivo. Haz una copia de seguridad antes de cerrar.'); }
 }
 
 // ---------- Pantallas ----------
-const ui = { tab: 'semana', open: null, mon: L.monday(today()), league: null, pick: null, draft: '', parsed: null };
+const ui = { tab: 'semana', open: null, edit: null, seeds: null, mon: L.monday(today()), league: null, pick: null, draft: '', parsed: null };
 try { ui.draft = localStorage.getItem(DRAFT) || ''; } catch { /* sin almacenamiento */ }
 let rec = null, installEvent = null;
 const teamName = (id) => (state.teams.find((t) => t.id === id) || {}).name;
@@ -47,10 +56,41 @@ const options = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}" $
 const warnList = (w) => w.length ? `<ul class="warn">${w.map((x) => `<li class="${x.type}">${esc(x.text)}</li>`).join('')}</ul>` : '';
 const range = (s) => { const x = L.span(s); return `${L.clock(x.start)} a ${L.clock(x.end)}`; };
 
+// Ajustes de una liga; se guardan la primera vez que se cambian.
+const leagueInfo = (name) => L.leagueOf(state, name) || { name, weeks: 10, best: 1, from: '', playoffs: null,
+  cut: state.teams.filter((t) => t.league === name).length >= 16 ? 12 : state.teams.filter((t) => t.league === name).length >= 8 ? 8 : 4 };
+function editLeague(name) {
+  let l = L.leagueOf(state, name);
+  if (!l) state.leagues.push(l = leagueInfo(name));
+  return l;
+}
+const leagueLabel = (l) => l || 'Sin liga';
+const roundOf = (po) => ({ pi: 'Play-in', qf: 'Cuartos', sf: 'Semifinal', f: 'Final' })[po.slice(0, -1)];
+const findGame = (id) => { for (const s of state.sessions) { const g = s.games.find((x) => x.id === id); if (g) return { s, g }; } };
 const crewLines = (s) => L.crews(s).map((c) => {
   const who = [...c.refs.map(refName), ...(c.scorer ? [`${refName(c.scorer)} (anota)`] : [])].join(', ');
   return `${s.crews.length > 1 ? `<span class="soft">${L.hours(c)}:</span> ` : ''}${who ? esc(who) : '<span class="soft">Sin árbitros</span>'}`;
 }).join('<br>');
+
+function gameRow(s, x) {
+  const line = (id, k) => `<label class="team ${L.played(x) && x[k] > x[k === 'hs' ? 'as' : 'hs'] ? 'won' : ''}"><span>${esc(teamName(id))}</span><input type="number" inputmode="numeric" min="0" max="300" id="${k}-${x.id}" data-score="${x.id}|${k}" value="${x[k] ?? ''}" aria-label="Puntos de ${esc(teamName(id))}"></label>`;
+  return `<div class="game"><div><input type="time" data-game="${x.id}" id="g-${x.id}" value="${L.toHHMM(x.start)}" aria-label="Hora de ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}">${x.po ? `<small>${roundOf(x.po)}</small>` : ''}</div>
+    <div>${line(x.home, 'hs')}${line(x.away, 'as')}</div><button data-act="edit" data-v="${x.id}" id="e-${x.id}" aria-expanded="${ui.edit === x.id}" aria-label="Cambiar ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}">⇄</button></div>${ui.edit === x.id ? gameEditor(s, x) : ''}`;
+}
+function gameEditor(s, x) {
+  const league = (state.teams.find((t) => t.id === x.home) || {}).league, done = L.played(x);
+  const teams = state.teams.filter((t) => t.league === league || t.id === x.away).map((t) => [t.id, t.name]);
+  const day = (d) => `${L.DAYS[L.weekday(d)].slice(0, 3)} ${L.toDate(d).getDate()}`;
+  const week = L.inWeek(state, L.monday(s.date));
+  const games = week.flatMap((o) => L.schedule(o).filter((y) => y.id !== x.id && !L.played(y)).map((y) => [y.id, `${teamName(y.home)} vs ${teamName(y.away)} (${o.venue}, ${day(o.date)}, ${L.clock(y.start)})`]));
+  const near = state.sessions.filter((o) => o !== s && o.date >= L.addDays(s.date, -7) && o.date <= L.addDays(s.date, 28)).sort((a, b) => a.date.localeCompare(b.date)).map((o) => [o.id, `${o.venue}, ${day(o.date)}`]);
+  const sel = (label, attrs, list, v) => `<label>${label}<select ${attrs}>${options(list, v)}</select></label>`;
+  return `<div class="editor">${done ? '<p>Ya tiene marcador. Para cambiar el encuentro, primero bórralo.</p>' : `
+    ${x.po ? '<p>Los equipos de playoffs salen de la tabla; aquí solo se cambia la sede o la hora.</p>' : `<p>Si eliges un equipo que ya juega esa semana, los dos cambian de lugar.</p>${sel('Equipo', `id="side-home" data-side="home"`, teams, x.home)}${sel('Contra', `id="side-away" data-side="away"`, teams, x.away)}`}
+    ${games.length ? sel('Cambiar sede y hora con otro encuentro', 'id="swapWith"', [['', 'Elegir…'], ...games], '') : ''}
+    ${near.length ? sel('Mover a otra sede', 'id="moveTo"', [['', 'Elegir…'], ...near], '') : ''}`}
+    <button data-act="dropGame" data-v="${x.id}">Eliminar partido</button></div>`;
+}
 
 // Cada pantalla es una lista de bloques; solo se redibuja el que cambió.
 const VIEWS = {
@@ -74,7 +114,8 @@ const VIEWS = {
     const f = (k, label, attrs, v) => `<label>${label}<input id="s-${k}" data-s="${k}" value="${esc(v)}" ${attrs}></label>`;
     const venues = [...new Set(state.sessions.map((x) => x.venue))];
     const busy = new Set(state.sessions.filter((x) => x.date === s.date).flatMap((x) => x.games.flatMap((y) => [y.home, y.away])));
-    const pool = state.teams.filter((t) => !s.league || L.same(t.league, s.league));
+    const pool = state.teams.filter((t) => (!s.league || L.same(t.league, s.league)) && !leagueInfo(t.league).playoffs);
+    const ties = leagues().filter((l) => !s.league || L.same(l, s.league)).flatMap((l) => L.pendingTies(state, l).map((t) => ({ ...t, league: l })));
     const picked = ui.pick || new Set(pool.filter((t) => !busy.has(t.id)).map((t) => t.id));
     const n = pool.filter((t) => picked.has(t.id)).length;
     return [
@@ -95,9 +136,9 @@ const VIEWS = {
           <label style="margin-top:6px">En cancha (${c.refs.length} de ${s.need})<select id="addRef-${i}" data-add-ref="${i}">${options([['', none], ...pick()], '')}</select></label>
           ${s.scorer ? `<label style="margin-top:6px">Anota<select id="scorer-${i}" data-scorer="${i}">${options([['', none], ...pick(c.scorer)], c.scorer || '')}</select></label>` : ''}</div>`;
       }).join(''),
-      `<h2>${plural(g.length, 'partido', 'partidos')}</h2><div class="card board">${g.map((x, i) => `<div class="game"><input type="time" data-game="${x.id}" id="g-${x.id}" value="${L.toHHMM(x.start)}" aria-label="Hora de ${esc(teamName(x.home))} contra ${esc(teamName(x.away))}"><span>${esc(teamName(x.home))} <span class="soft">vs</span> ${esc(teamName(x.away))}</span>
-        <button data-act="up" data-v="${i}" id="up-${i}" ${i ? '' : 'disabled'} aria-label="Pasar antes">↑</button><button data-act="dropGame" data-v="${x.id}" aria-label="Quitar partido">×</button></div>`).join('') || '<p class="soft">Todavía no hay partidos.</p>'}</div>`,
+      `<h2>${plural(g.length, 'partido', 'partidos')}</h2><div class="card board">${g.map((x) => gameRow(s, x)).join('') || '<p class="soft">Todavía no hay partidos.</p>'}</div>`,
       `<form data-form="game" class="card"><div class="two"><label>Equipo<input name="home" maxlength="40" list="teamlist" required></label><label>Contra<input name="away" maxlength="40" list="teamlist" required></label><button class="wide">Agregar partido</button></div></form>`,
+      ties.length ? `<h2>Cruces de playoffs</h2><div class="card">${ties.map((t) => `<div class="line"><span>${esc(teamName(t.a))} vs ${esc(teamName(t.b))}<br><span class="soft">${t.round}${s.league ? '' : ` · ${esc(leagueLabel(t.league))}`}</span></span><button data-act="addTie" data-v="${t.key}|${t.a}|${t.b}">Agregar</button></div>`).join('')}</div>` : '',
       `<datalist id="teamlist">${pool.map((t) => `<option value="${esc(t.name)}">`).join('')}</datalist>`,
       pool.length > 1 ? `<h2>Armar partidos al azar</h2><div class="card"><p class="soft">Marca los equipos que juegan. Los que ya tienen partido ese día salen sin marcar.</p>${pool.map((t) => `<label class="check"><input type="checkbox" data-pick="${t.id}" id="p-${t.id}" ${picked.has(t.id) ? 'checked' : ''}>${esc(t.name)}</label>`).join('')}
         <button class="primary" data-act="make" ${n < 2 ? 'disabled' : ''}>${n < 2 ? 'Marca al menos 2 equipos' : `Armar ${plural(Math.floor(n / 2), 'partido', 'partidos')} con ${n} equipos`}</button></div>` : '',
@@ -133,14 +174,38 @@ const VIEWS = {
 
   equipos() {
     const all = leagues();
-    if (ui.league != null && !all.includes(ui.league)) ui.league = null;
-    const show = ui.league == null ? all : [ui.league];
+    if (!all.includes(ui.league)) ui.league = all.length ? all[0] : null;
+    const l = ui.league, form = `<h2>Agregar equipos</h2><form data-form="teams" class="card"><label>Liga<input name="league" maxlength="40" list="leaguelist" value="${esc(l || '')}"></label><label style="margin-top:8px">Equipos, separados por comas<input name="names" required></label><button class="primary" style="margin-top:10px;width:100%">Agregar equipos</button></form>
+      <datalist id="leaguelist">${all.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
+    if (l == null) return ['<h1>Ligas</h1><p class="soft">Escribe el nombre de la liga y sus equipos para empezar.</p>', form];
+    const v = esc(l), info = leagueInfo(l), teams = state.teams.filter((t) => t.league === l), rows = L.standings(state, l), b = L.bracket(state, l);
+    const done = L.weeksPlayed(state, l), late = L.leagueGames(state, l).filter((g) => !L.played(g) && g.date < today()).length;
+    const bye = info.cut === 12 ? 4 : 0, cut = b ? b.seeds.length : info.cut;
+    const num = b && Object.fromEntries(b.seeds.map((id, i) => [id, i + 1]));
+    const tie = (t) => {
+      const last = b.best === 1 && t.games.find(L.played);
+      const side = (id, wins) => `<div class="side ${t.winner && t.winner === id ? 'won' : ''}"><small>${id ? num[id] : ''}</small><span>${id ? esc(teamName(id)) : 'Por definir'}</span><b>${last ? (last.home === id ? last.hs : last.as) : id && b.best > 1 ? wins : ''}</b></div>`;
+      const next = t.games.find((g) => !L.played(g));
+      return `<div class="tie">${side(t.a, t.wa)}${side(t.b, t.wb)}${!t.winner && t.a && t.b ? `<div class="soft">${next ? `Se juega el ${L.longDate(next.date).toLowerCase()}` : 'Falta programarlo dentro de una sede'}</div>` : ''}</div>`;
+    };
+    const cutName = (n) => n === 12 ? '12, con play-in' : `${n} mejores`;
+    let po;
+    if (b) po = `${b.champion ? `<div class="champion"><small>Campeón</small>${esc(teamName(b.champion))}</div>` : ''}${b.rounds.map((r) => `<h3>${r.name}</h3>${r.ties.map(tie).join('')}`).join('')}
+        <div class="two" style="margin-top:12px"><button data-act="shareBracket" data-v="${v}">Compartir playoffs</button><button class="danger" data-act="stopPlayoffs" data-v="${v}">Deshacer playoffs</button></div>`;
+    else if (ui.seeds) po = `<div class="card"><p>Revisa el orden. Si tu reglamento desempata de otra forma, súbelos con la flecha.</p>${ui.seeds.map((id, i) => `${i === info.cut ? '<p class="soft" style="margin:10px 0 0">Quedan fuera</p>' : ''}<div class="line"><span>${i + 1}. ${esc(teamName(id))} ${i < bye ? '<span class="soft">descansa</span>' : ''}</span><button data-act="seedUp" data-v="${i}" ${i ? '' : 'disabled'} aria-label="Subir a ${esc(teamName(id))}">↑</button></div>`).join('')}
+        <div class="two" style="margin-top:12px"><button class="primary" data-act="startPlayoffs" data-v="${v}">Empezar playoffs</button><button data-act="cancelSeeds">Cancelar</button></div></div>`;
+    else po = `<div class="card"><p>${info.cut === 12 ? 'Los 4 primeros pasan directo a cuartos. Del 5 al 12 juegan el play-in: 5-12, 6-11, 7-10 y 8-9.' : info.cut === 8 ? 'Cuartos de final: 1-8, 2-7, 3-6 y 4-5.' : 'Semifinales: 1-4 y 2-3.'}</p>
+        ${teams.length < info.cut ? `<p class="soft">Hacen falta ${info.cut} equipos y la liga tiene ${teams.length}.</p>` : `${done < info.weeks ? `<p class="soft">Van ${done} de ${info.weeks} semanas. Normalmente se preparan al terminar.</p>` : ''}<button class="${done >= info.weeks ? 'primary' : ''}" data-act="prepare" data-v="${v}">Preparar playoffs</button>`}</div>`;
     return [
-      '<h1>Equipos y ligas</h1>',
-      `<form data-form="teams" class="card"><label>Liga<input name="league" maxlength="40" list="leaguelist" value="${esc(ui.league || '')}"></label><label style="margin-top:8px">Equipos, separados por comas<input name="names" required></label><button class="primary" style="margin-top:10px;width:100%">Agregar equipos</button></form>`,
-      `<datalist id="leaguelist">${all.map((l) => `<option value="${esc(l)}">`).join('')}</datalist>`,
-      all.length > 1 ? `<label class="card">Ver liga<select id="league">${options([['*', 'Todas'], ...all.map((l) => ['=' + l, l || 'Sin liga'])], ui.league == null ? '*' : '=' + ui.league)}</select></label>` : '',
-      show.map((l) => { const t = state.teams.filter((x) => x.league === l); return `<h2>${esc(l || 'Sin liga')} (${t.length})</h2><div class="card">${t.map((x) => `<div class="line"><input data-team="${x.id}" id="t-${x.id}" maxlength="40" value="${esc(x.name)}" aria-label="Nombre del equipo"><button data-act="dropTeam" data-v="${x.id}" aria-label="Eliminar ${esc(x.name)}">×</button></div>`).join('')}</div>`; }).join('') || '<p class="soft">Todavía no hay equipos.</p>',
+      `<h1>Ligas</h1>${all.length > 1 ? `<label class="card">Liga<select id="league">${options(all.map((x) => ['=' + x, leagueLabel(x)]), '=' + l)}</select></label>` : `<h2>${esc(leagueLabel(l))}</h2>`}`,
+      `<div class="card"><b>${b ? (b.champion ? 'Temporada terminada' : 'En playoffs') : `Semana ${done} de ${info.weeks}`}</b><div class="weeks" aria-hidden="true">${Array.from({ length: info.weeks }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>${late ? `<p class="soft" style="margin:6px 0 0">${late === 1 ? 'Falta el marcador de 1 partido' : `Faltan los marcadores de ${late} partidos`}. Se anotan dentro de cada sede.</p>` : ''}</div>`,
+      `<h2>Tabla</h2><div class="card board"><table><thead><tr><th>#</th><th>Equipo</th><th>JJ</th><th>G</th><th>P</th><th>Dif</th><th>Pts</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${i === cut - 1 && rows.length > cut ? 'cut' : ''} ${bye && i === bye - 1 ? 'bye' : ''}"><td>${i + 1}</td><td>${esc(teamName(r.id))}</td><td>${r.pj}</td><td>${r.g}</td><td>${r.p}</td><td>${r.pf - r.pc}</td><td>${r.pts}</td></tr>`).join('')}</tbody></table></div><p class="soft">2 puntos por ganar y 1 por perder. Clasifican los primeros ${cut}${bye ? '; los 4 primeros pasan directo' : ''}.</p><button data-act="shareTable" data-v="${v}">Compartir tabla</button>`,
+      `<h2>Playoffs</h2>${po}`,
+      `<h2>Reglas de la liga</h2><div class="card"><div class="two" style="margin:0"><label>Semanas de temporada<input type="number" min="1" max="52" inputmode="numeric" id="l-weeks" data-league="weeks" value="${info.weeks}"></label>
+        ${b ? '' : `<label>Clasifican<select id="l-cut" data-league="cut">${options([4, 8, 12].map((n) => [String(n), cutName(n)]), String(info.cut))}</select></label><label class="wide">Cada cruce de playoffs<select id="l-best" data-league="best">${options([['1', 'A un partido'], ['3', 'Al mejor de 3']], String(info.best))}</select></label>`}
+        <button class="wide" data-act="newSeason" data-v="${v}">Empezar temporada nueva</button></div></div>`,
+      `<h2>Equipos (${teams.length})</h2><div class="card">${teams.map((x) => `<div class="line"><input data-team="${x.id}" id="t-${x.id}" maxlength="40" value="${esc(x.name)}" aria-label="Nombre del equipo"><button data-act="dropTeam" data-v="${x.id}" aria-label="Eliminar ${esc(x.name)}">×</button></div>`).join('')}</div>`,
+      form,
     ];
   },
 
@@ -164,22 +229,24 @@ function installHint() {
 }
 
 let drawn = null, blocks = [];
-function render() {
+// soft: no toca el bloque donde se está escribiendo; se pone al día al salir del campo.
+function render(soft) {
   if (ui.open && !current()) ui.open = null;
   const name = ui.open ? 'sede' : ui.tab, where = `${name}:${ui.open || ''}`;
   const html = VIEWS[name](), focus = document.activeElement && document.activeElement.id;
-  if (where !== drawn) {
+  if (where !== drawn || $('#view').children.length !== html.length) {
     $('#view').innerHTML = html.map(() => '<div></div>').join('');
-    blocks = []; drawn = where; scrollTo(0, 0);
+    if (where !== drawn) scrollTo(0, 0);
+    blocks = []; drawn = where;
     document.querySelectorAll('nav button').forEach((b) => b.dataset.v === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   }
-  html.forEach((h, i) => { if (blocks[i] !== h) { $('#view').children[i].innerHTML = h; blocks[i] = h; } });
+  html.forEach((h, i) => { if (blocks[i] !== h && !(soft === true && $('#view').children[i].contains(document.activeElement) && document.activeElement.matches('input'))) { $('#view').children[i].innerHTML = h; blocks[i] = h; } });
   if ($('#draft') && $('#draft').value !== ui.draft) $('#draft').value = ui.draft;
   if (focus && document.activeElement === document.body) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 // Tras editar un campo se espera un instante para no perder el toque siguiente.
 let later;
-function commit(wait) { save(); clearTimeout(later); if (wait) later = setTimeout(render, 200); else render(); }
+function commit(wait) { save(); clearTimeout(later); if (wait) later = setTimeout(render, 200, true); else render(); }
 
 let toastTimer;
 function toast(text) {
@@ -235,10 +302,10 @@ Estos son mis datos:
 
 // ---------- Acciones ----------
 const ACTIONS = {
-  tab(v) { ui.tab = v; ui.open = ui.pick = null; if (rec) rec.stop(); render(); },
+  tab(v) { ui.tab = v; ui.open = ui.pick = ui.edit = ui.seeds = null; if (rec) rec.stop(); render(); },
   week(v) { ui.mon = L.addDays(ui.mon, +v); render(); },
-  open(v) { ui.open = v; ui.pick = null; render(); },
-  back() { ui.mon = L.monday(current().date); ui.open = ui.pick = null; render(); },
+  open(v) { ui.open = v; ui.pick = ui.edit = null; render(); },
+  back() { ui.mon = L.monday(current().date); ui.open = ui.pick = ui.edit = null; render(); },
   newSession() {
     const n = L.inWeek(state, ui.mon).length + 1;
     const s = { id: uid(), venue: `Sede ${n}`, date: L.addDays(ui.mon, 6), league: '', start: '09:00', dur: 60, need: 3, scorer: false, crews: [{ at: null, refs: [], scorer: null }], games: [] };
@@ -252,16 +319,40 @@ const ACTIONS = {
   shareWeek() { share(L.inWeek(state, ui.mon).map((s) => L.sessionText(state, s)).join('\n\n')); },
   share() { share(L.sessionText(state, current())); },
   dropRef(v) { const [i, id] = v.split('|'), c = current().crews[i]; c.refs = c.refs.filter((x) => x !== id); commit(); },
-  dropGame(v) { const s = current(); s.games = s.games.filter((x) => x.id !== v); commit(); },
-  up(v) { // cambian los equipos de lugar; las horas se quedan
-    const g = current().games, a = g[v - 1], b = g[v];
-    g[v - 1] = { ...b, at: a.at }; g[v] = { ...a, at: b.at }; commit();
-    const next = document.getElementById(`up-${v - 1}`); if (next && !next.disabled) next.focus();
+  dropGame(v) {
+    const { s, g } = findGame(v);
+    if (L.played(g) && !confirm('Este partido ya tiene marcador. ¿Eliminarlo? También saldrá de la tabla.')) return;
+    s.games = s.games.filter((x) => x.id !== v); ui.edit = null; commit();
   },
+  edit(v) { ui.edit = ui.edit === v ? null : v; render(); document.getElementById(`e-${v}`)?.focus({ preventScroll: true }); },
+  addTie(v) { const [po, home, away] = v.split('|'); current().games.push({ id: uid(), home, away, at: null, hs: null, as: null, po }); commit(); toast('Cruce agregado.'); },
+  prepare(v) { ui.seeds = L.standings(state, v).map((r) => r.id); render(); },
+  seedUp(v) { const i = +v; [ui.seeds[i - 1], ui.seeds[i]] = [ui.seeds[i], ui.seeds[i - 1]]; render(); },
+  cancelSeeds() { ui.seeds = null; render(); },
+  startPlayoffs(v) {
+    const l = editLeague(v);
+    l.playoffs = { cut: l.cut, best: l.best, seeds: ui.seeds.slice(0, l.cut) }; ui.seeds = null; commit();
+    toast('Playoffs listos. Los cruces aparecen dentro de cada sede.');
+  },
+  stopPlayoffs(v) {
+    const ids = new Set(L.leagueGames(state, v).filter((g) => g.po).map((g) => g.id));
+    if (!confirm(`¿Deshacer los playoffs?${ids.size ? ` Se borrarán sus partidos (${ids.size}).` : ''} La tabla no cambia.`)) return;
+    editLeague(v).playoffs = null;
+    for (const s of state.sessions) s.games = s.games.filter((g) => !ids.has(g.id));
+    commit();
+  },
+  newSeason(v) {
+    if (!confirm('¿Empezar una temporada nueva? La tabla y los playoffs vuelven a cero. Los partidos anteriores siguen en su semana.')) return;
+    const last = L.leagueGames(state, v).map((g) => g.date).sort().pop(), l = editLeague(v);
+    l.from = last ? L.addDays(last, 1) : today(); l.playoffs = null; commit();
+    toast(`La temporada nueva cuenta desde el ${L.longDate(l.from).toLowerCase()}.`);
+  },
+  shareTable(v) { share(L.tableText(state, v)); },
+  shareBracket(v) { share(L.bracketText(state, v)); },
   make() {
     const ids = [...document.querySelectorAll('[data-pick]:checked')].map((x) => x.dataset.pick);
     const r = L.makeGames(state, ids);
-    current().games.push(...r.pairs.map((p) => ({ id: uid(), ...p, at: null })));
+    current().games.push(...r.pairs.map((p) => ({ id: uid(), ...p, at: null, hs: null, as: null })));
     ui.pick = null; commit();
     toast(r.rest ? `Partidos listos. Descansa ${teamName(r.rest)}.` : 'Partidos listos.');
   },
@@ -270,6 +361,7 @@ const ACTIONS = {
     state.sessions = state.sessions.filter((s) => s.id !== ui.open); ui.open = null; commit();
   },
   dropTeam(v) {
+    if (state.leagues.some((l) => l.playoffs && l.playoffs.seeds.includes(v))) return toast('Ese equipo está en los playoffs. Primero deshazlos o empieza otra temporada.');
     const n = state.sessions.reduce((k, s) => k + s.games.filter((g) => [g.home, g.away].includes(v)).length, 0);
     if (!confirm(`¿Eliminar ${teamName(v)}?${n ? ` También se borrarán sus partidos (${n}).` : ''}`)) return;
     state.teams = state.teams.filter((t) => t.id !== v);
@@ -328,7 +420,7 @@ document.addEventListener('submit', (e) => {
     const home = v.home.trim(), away = v.away.trim(), s = current();
     if (!home || !away) return;
     if (L.same(home, away)) return toast('Un equipo no puede jugar contra sí mismo.');
-    s.games.push({ id: uid(), home: addTeam(home, s.league), away: addTeam(away, s.league), at: null });
+    s.games.push({ id: uid(), home: addTeam(home, s.league), away: addTeam(away, s.league), at: null, hs: null, as: null });
   } else if (kind === 'teams') {
     const league = leagues().find((l) => L.same(l, v.league)) ?? v.league.trim();
     splitNames(v.names).forEach((n) => { if (!state.teams.some((t) => L.same(t.name, n) && t.league === league)) state.teams.push({ id: uid(), name: n, league }); });
@@ -341,11 +433,12 @@ document.addEventListener('submit', (e) => {
       state.refs.push({ id: uid(), name: `Árbitro ${k}`, active: true, off: [] });
     }
   }
-  if (kind === 'teams') f.names.value = ''; else f.reset();
+  if (kind === 'teams') { ui.league = leagues().find((l) => L.same(l, v.league)) ?? null; f.names.value = ''; } else f.reset();
   commit();
   (f.home || f.names || f.n).focus();
 });
 
+document.addEventListener('focusout', (e) => { if (e.target.matches('#view input')) { clearTimeout(later); later = setTimeout(render, 200, true); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'draft') setDraft(e.target.value); });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
@@ -388,7 +481,27 @@ document.addEventListener('change', async (e) => {
   else if (d.off) {
     const r = state.refs.find((x) => x.id === d.off), day = +t.value;
     r.off = r.off.filter((x) => x !== day).concat(t.checked ? day : []); commit();
-  } else if (t.id === 'league') { ui.league = t.value === '*' ? null : t.value.slice(1); render(); }
+  } else if (t.id === 'league') { ui.league = t.value.slice(1); ui.seeds = null; render(); }
+  else if (d.league) {
+    const l = editLeague(ui.league), k = d.league;
+    l[k] = k === 'weeks' ? Math.min(52, Math.max(1, Math.round(+t.value) || 1)) : +t.value;
+    t.value = l[k]; commit(true);
+  } else if (d.score) {
+    const [id, k] = d.score.split('|'), { g } = findGame(id);
+    g[k] = t.value === '' ? null : Math.min(300, Math.max(0, Math.round(+t.value) || 0));
+    t.value = g[k] ?? '';
+    if (g.hs != null && g.hs === g.as) toast('En basket no hay empate: revisa el marcador. Así no cuenta en la tabla.');
+    commit(true);
+  } else if (d.side) {
+    const r = L.swapTeam(state, ui.edit, d.side, t.value);
+    commit();
+    toast(!r ? 'No se puede: esos equipos ya juegan entre sí en otro partido de la semana.' : r === true ? 'Equipo cambiado.' : `Intercambio hecho. El otro partido queda ${teamName(r.home)} vs ${teamName(r.away)}.`);
+  } else if (t.id === 'swapWith') { if (t.value) { L.swapGames(state, ui.edit, t.value); ui.edit = null; commit(); toast('Encuentros intercambiados.'); } }
+  else if (t.id === 'moveTo') {
+    if (!t.value) return;
+    const { s, g } = findGame(ui.edit), to = state.sessions.find((x) => x.id === t.value);
+    s.games = s.games.filter((x) => x !== g); to.games.push({ ...g, at: null }); ui.edit = null; commit(); toast(`Partido movido a ${to.venue}.`);
+  }
   else if (t.id === 'chat' && t.files[0]) { setDraft(await t.files[0].text()); t.value = ''; read(); }
   else if (t.id === 'restore' && t.files[0]) {
     let data = null;

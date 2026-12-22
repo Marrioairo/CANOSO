@@ -33,7 +33,7 @@ button.card{border-left:6px solid var(--ball)}
 .two.card{padding:12px}
 /* camiseta de árbitro */
 .ref::after{content:"";display:block;height:10px;margin-top:6px;border-radius:3px;background:repeating-linear-gradient(90deg,#17181a 0 10px,#fff 10px 20px)}
-.board{background:var(--board);border-color:var(--board);color:#fff}.board .soft{color:#b9bec6}.board .game{border-color:#343a42}.board .game:last-child{border:0}
+.board{background:var(--board);border-color:var(--board);color:#fff}.board .soft{color:#b9bec6}
 .board input{background:#000;border-color:#343a42;color:var(--led);font-weight:700;color-scheme:dark}.board button{background:#262b32;border-color:#3d444d;color:#fff}
 .warn{list-style:none;margin:0 0 10px;padding:0;background:var(--balltint);border-radius:12px}
 .warn li{padding:9px 12px;font-size:15px}.warn li+li{border-top:1px solid #fff}.warn .error{color:var(--bad);font-weight:600}
@@ -41,9 +41,25 @@ label{display:block;font-size:15px;color:var(--soft)}label input,label select{ma
 .check{display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink);font-size:17px}.check input{margin:0}
 .line{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .line>span{flex:1;min-width:0;overflow-wrap:anywhere}.line button{flex:none;min-width:44px;min-height:44px;padding:4px 8px}
+.game{display:grid;grid-template-columns:112px minmax(0,1fr) 46px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #343a42}
+.game:first-child{border:0}
 .game input::-webkit-calendar-picker-indicator{display:none}
-.game{display:grid;grid-template-columns:118px 1fr auto auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-.game input{padding:6px;font-size:16px}.game button{min-width:42px;min-height:44px;padding:0}.game span{overflow-wrap:anywhere;min-width:0}
+.game input{padding:6px;font-size:16px}.game>button{padding:0;font-size:20px}.game>button[aria-expanded=true]{background:var(--ball)}
+.game small{display:block;text-align:center;color:var(--led);font-size:13px;margin-top:3px}
+.team{display:flex;gap:8px;align-items:center;color:#fff;font-size:16px;margin:3px 0}.team span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.2}
+.team input{width:58px;min-height:40px;margin:0;text-align:center;font-size:18px;color:var(--led)}
+.won span{color:var(--led);font-weight:700}
+.editor{background:#262b32;border-radius:10px;padding:12px;margin:0 0 10px;display:grid;gap:10px}.editor p{margin:0;font-size:15px}
+.editor label{color:#d5d9df}.board .editor button{background:#14171b}.editor select{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:16px}
+th,td{padding:8px 4px;text-align:right;border-bottom:1px solid #343a42}th{font-size:13px;color:#b9bec6;font-weight:400}
+th:nth-child(2),td:nth-child(2){text-align:left;width:99%;overflow-wrap:anywhere}td:last-child{color:var(--led);font-weight:700}
+tr.cut td{border-bottom:3px solid var(--ball)}tr.bye td{border-bottom:3px dashed #8b929c}tbody tr:last-child td{border:0}
+.weeks{display:flex;gap:3px;margin-top:8px}.weeks i{flex:1;height:12px;border-radius:3px;background:var(--line)}.weeks .on{background:var(--ball)}
+h3{font:400 16px Graduate,Georgia,serif;margin:14px 0 6px}
+.tie{background:var(--board);color:#fff;border-radius:10px;padding:6px 12px;margin-bottom:8px}.tie .soft{color:#b9bec6;padding:4px 0}
+.side{display:flex;gap:10px;align-items:center;min-height:36px}.side+.side{border-top:1px solid #343a42}.side span{flex:1;min-width:0;overflow-wrap:anywhere}.side small{width:20px;color:#b9bec6}.side.won b{color:var(--led)}
+.champion{background:var(--paint);color:#fff;border:3px solid #fff;border-radius:12px;padding:14px;text-align:center;font:400 24px/1.25 Graduate,Georgia,serif;overflow-wrap:anywhere}.champion small{display:block;font:15px system-ui,sans-serif}
 fieldset{border:0;margin:8px 0 0;padding:0}legend{font-size:15px;color:var(--soft);padding:0;margin-bottom:3px}
 .days{display:flex;gap:4px}.days label{flex:1;position:relative}.days input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0}
 .days span{display:grid;place-items:center;height:42px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}

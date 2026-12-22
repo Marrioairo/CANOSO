@@ -140,3 +140,59 @@ test('lee tripletas con horario y quien anota, y vuelve a leer lo compartido', (
   one.sessions[0].crews[1].at = 14 * 60; // cambio a una hora puesta a mano
   assert.equal(L.parseText(L.sessionText(one, one.sessions[0]), TODAY).sessions[0].crews[1].at, 840);
 });
+
+// Liga de n equipos; t1 es el mejor. Cada resultado: [local, visitante, puntos, puntos]
+const league = (k, results = [], extra = {}) => ({ ...blank(), teams: Array.from({ length: k }, (_, i) => ({ id: `t${i + 1}`, name: `T${i + 1}`, league: 'Libre' })),
+  leagues: [{ name: 'Libre', weeks: 10, cut: 8, best: 1, from: '', playoffs: null, ...extra }],
+  sessions: [{ id: 's', venue: 'S', date: '2026-12-27', league: 'Libre', start: '09:00', dur: 60, need: 3, scorer: false, crews: [crew()],
+    games: results.map(([h, a, hs, as, po], i) => ({ id: `g${i}`, home: h, away: a, at: null, hs, as, ...(po && { po }) })) }] });
+const seeds = (k) => Array.from({ length: k }, (_, i) => `t${i + 1}`);
+
+test('temporada de 16 semanas con 20 equipos sin repetir rival de más', () => {
+  const st = blank(), ids = seeds(20), met = {};
+  for (let w = 0; w < 16; w++) st.sessions.push({ games: L.makeGames(st, ids).pairs });
+  for (const s of st.sessions) { assert.equal(s.games.length, 10); for (const g of s.games) { const k = [g.home, g.away].sort().join(); met[k] = (met[k] || 0) + 1; } }
+  assert.ok(Math.max(...Object.values(met)) <= 2);
+  assert.ok(Object.values(met).filter((x) => x > 1).length <= 16);
+});
+test('tabla: 2 por ganar, 1 por perder y desempate entre ellos', () => {
+  const st = league(4, [['t1', 't2', 50, 60], ['t1', 't3', 90, 40], ['t2', 't4', 40, 41], ['t3', 't4', 50, 40], ['t1', 't4', null, null]]);
+  const r = L.standings(st, 'Libre');
+  assert.deepEqual(r.map((x) => x.pts), [3, 3, 3, 3]);
+  const h2h = L.standings(league(4, [['t1', 't2', 50, 60], ['t1', 't3', 90, 40], ['t2', 't4', 40, 80]]), 'Libre');
+  assert.deepEqual(h2h.slice(0, 2).map((x) => x.id), ['t2', 't1']); // t1 tiene más diferencia, pero perdió con t2
+  assert.equal(L.weeksPlayed(st, 'Libre'), 1);
+});
+test('playoffs de 8: 1-8, 4-5, 2-7, 3-6 hasta el campeón', () => {
+  const st = league(10, [['t1', 't8', 60, 50, 'qf0'], ['t4', 't5', 50, 60, 'qf1'], ['t2', 't7', 60, 50, 'qf2'], ['t6', 't3', 40, 50, 'qf3']], { playoffs: { cut: 8, best: 1, seeds: seeds(8) } });
+  assert.deepEqual(L.pendingTies(st, 'Libre').map((t) => [t.key, t.a, t.b]), [['sf0', 't1', 't5'], ['sf1', 't2', 't3']]);
+  st.sessions[0].games.push({ id: 'x', home: 't1', away: 't5', at: null, hs: 1, as: 2, po: 'sf0' }, { id: 'y', home: 't2', away: 't3', at: null, hs: 2, as: 1, po: 'sf1' }, { id: 'z', home: 't5', away: 't2', at: null, hs: 9, as: 3, po: 'f0' });
+  assert.equal(L.bracket(st, 'Libre').champion, 't5');
+  assert.match(L.bracketText(st, 'Libre'), /Campeón: T5/);
+  assert.equal(L.standings(st, 'Libre')[0].pj, 0); // los playoffs no cuentan en la tabla
+  st.sessions[0].games[0].as = 99; // se corrige un marcador: pasa t8 y la semifinal ya no vale
+  assert.ok(L.warnings(st, '2026-12-21').some((w) => /ya no corresponde/.test(w.text)));
+});
+test('playoffs de 12: 1 a 4 descansan y del 5 al 12 juegan play-in', () => {
+  const st = league(14, [], { playoffs: { cut: 12, best: 1, seeds: seeds(12) } });
+  assert.deepEqual(L.pendingTies(st, 'Libre').map((t) => `${t.a}-${t.b}`), ['t8-t9', 't5-t12', 't7-t10', 't6-t11']);
+  st.sessions[0].games.push({ id: 'x', home: 't8', away: 't9', at: null, hs: 1, as: 2, po: 'pi0' });
+  const qf = L.bracket(st, 'Libre').rounds[1].ties[0];
+  assert.deepEqual([qf.a, qf.b], ['t1', 't9']);
+});
+test('series al mejor de 3', () => {
+  const po = { playoffs: { cut: 4, best: 3, seeds: seeds(4) } };
+  assert.equal(L.bracket(league(4, [['t1', 't4', 60, 50, 'sf0']], po), 'Libre').rounds[0].ties[0].winner, null);
+  assert.equal(L.bracket(league(4, [['t1', 't4', 60, 50, 'sf0'], ['t4', 't1', 60, 50, 'sf0'], ['t1', 't4', 60, 50, 'sf0']], po), 'Libre').rounds[0].ties[0].winner, 't1');
+});
+test('intercambia equipos y encuentros', () => {
+  const st = league(6, [['t1', 't2'], ['t3', 't4']]), g = st.sessions[0].games;
+  assert.equal(L.swapTeam(st, 'g0', 'away', 't3'), g[1]);
+  assert.deepEqual(pairs(st.sessions[0]), ['t1-t3', 't2-t4']);
+  assert.equal(L.swapTeam(st, 'g0', 'home', 't3'), true); assert.deepEqual(pairs(st.sessions[0])[0], 't3-t1');
+  L.swapTeam(st, 'g0', 'home', 't6'); assert.equal(g[0].home, 't6');
+  g[1].at = 900; L.swapGames(st, 'g0', 'g1');
+  assert.deepEqual(st.sessions[0].games.map((x) => [x.id, x.at]), [['g1', null], ['g0', 900]]);
+  st.sessions[0].games[0].hs = 5; st.sessions[0].games[0].as = 3;
+  assert.equal(L.swapTeam(st, 'g1', 'home', 't5'), null); // ya jugado
+});
