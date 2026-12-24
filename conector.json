@@ -1,0 +1,41 @@
+{
+  "nombre": "Canoso",
+  "tipo": "Servidor MCP propio, Streamable HTTP, sin inicio de sesión",
+  "que_hace": "Convierte partidos, árbitros y marcadores en un enlace que abre la app Canoso con todo listo para revisar.",
+  "app": "https://marrioairo.github.io/CANOSO/",
+  "archivos": [
+    "https://marrioairo.github.io/CANOSO/servidor.js",
+    "https://marrioairo.github.io/CANOSO/logic.js"
+  ],
+  "requisitos": "Node.js 18 o más nuevo. No instala paquetes ni usa claves.",
+  "arranque": "node servidor.js",
+  "url": "http://127.0.0.1:8787/mcp",
+  "herramienta": "crear_enlace_canoso",
+  "pasos": [
+    "Descarga los dos archivos en una misma carpeta, en tu propio entorno.",
+    "Ejecuta el arranque y déjalo funcionando.",
+    "Crea un conector propio que apunte a la url y pide la lista de herramientas.",
+    "Llama a la herramienta con “prueba” y muéstrame el enlace que devuelve.",
+    "Guarda todo como una habilidad reutilizable. Si el servidor está apagado cuando lo necesites, vuelve a arrancarlo."
+  ],
+  "si_no_puedes": "Si no puedes ejecutar un servidor o conectarte a él, dímelo y usa https://marrioairo.github.io/CANOSO/agente.json, que explica cómo crear el enlace sin servidor.",
+  "reglas": [
+    "No publiques el servidor en internet ni cambies los archivos.",
+    "No inventes nombres, fechas, horas ni marcadores. Si falta la sede o la fecha, pregúntala.",
+    "No incluyas teléfonos ni otros datos personales.",
+    "Da el enlace completo y recuerda que nada se guarda hasta tocar “Guardar todo” en Canoso."
+  ],
+  "prueba": {
+    "sedes": [
+      {
+        "sede": "Norte",
+        "fecha": "2026-12-27",
+        "grupos": [{ "arbitros": ["Juan", "María", "Pedro"], "anota": "Ana" }],
+        "partidos": [
+          { "hora": "09:00", "local": "Toros", "visitante": "Leones" },
+          { "hora": "10:00", "local": "Osos", "visitante": "Lobos" }
+        ]
+      }
+    ]
+  }
+}

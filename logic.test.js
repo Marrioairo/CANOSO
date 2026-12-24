@@ -229,3 +229,28 @@ test('marcadores por texto: se anotan en el partido que ya existía', () => {
   assert.equal(two.sessions[0].games.length, 2);
   assert.deepEqual([two.sessions[0].games[0].hs, two.sessions[0].games[0].as], [65, 58]);
 });
+
+test('el mini servidor crea enlaces que Canoso lee completos', async () => {
+  const { server, crearEnlace } = require('./servidor.js');
+  const { prueba } = require('./conector.json');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/mcp`;
+  const post = (body, headers = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const rpc = async (method, params) => (await (await post({ jsonrpc: '2.0', id: 1, method, params })).json()).result;
+  try {
+    assert.equal((await rpc('initialize', { protocolVersion: '2025-03-26' })).protocolVersion, '2025-03-26');
+    assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+    assert.equal((await post({}, { Origin: 'https://otra.example' })).status, 403);
+    const [tool] = (await rpc('tools/list')).tools;
+    const out = await rpc('tools/call', { name: tool.name, arguments: prueba });
+    const link = out.content[0].text.split('\n')[0];
+    const [s] = L.parseText(L.linkText(new URL(link).hash), TODAY).sessions;
+    assert.deepEqual([s.venue, s.date, s.crews], ['Norte', '2026-12-27', [crew(['Juan', 'María', 'Pedro'], 'Ana')]]);
+    assert.deepEqual(pairs(s), ['Toros-Leones', 'Osos-Lobos']);
+    assert.ok((await rpc('tools/call', { name: tool.name, arguments: { sedes: [{ sede: 'X', fecha: 'domingo', partidos: [] }] } })).isError);
+  } finally { server.closeAllConnections(); server.close(); }
+  const two = crearEnlace({ sedes: [{ sede: 'Sur', fecha: '2026-12-27', grupos: [{ arbitros: ['A', 'B', 'C'], desde: '09:00', hasta: '10:00' }, { arbitros: ['D', 'E', 'F'], desde: '10:00', hasta: '11:00' }], partidos: [{ hora: '09:00', local: 'Toros', visitante: 'Leones', puntos_local: 65, puntos_visitante: 58 }, { hora: '10:00', local: 'Osos', visitante: 'Lobos' }] }] });
+  const [s] = L.parseText(two.texto, TODAY).sessions;
+  assert.equal(s.crews.length, 2);
+  assert.deepEqual([s.games[0].hs, s.games[0].as], [65, 58]);
+});

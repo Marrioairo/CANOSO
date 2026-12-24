@@ -13,6 +13,8 @@ Los datos se guardan solo en el teléfono. En "Más" se guardan y recuperan copi
 
 `agente.json` explica a un agente de IA cómo crear un enlace `#importar=...` que abre Canoso con los datos listos para revisar. Los datos van en la parte del enlace que el navegador no envía al servidor.
 
+`conector.json` y `servidor.js` son la versión con servidor MCP propio, para agentes que puedan ejecutarlo en su entorno.
+
 ## Desarrollo
 
 Son archivos estáticos, sin dependencias. Para instalarla en un teléfono hay que servirla por HTTPS.
