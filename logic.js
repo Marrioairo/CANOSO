@@ -338,7 +338,9 @@
     if (p === 'hoy') return today;
     if (p === 'manana') return addDays(today, 1);
     const wd = '(?:(?:el|este|proximo) )*(?:(?:domingo|lunes|martes|miercoles|jueves|viernes|sabado),? ?)?(?:el )?';
-    let m = p.match(new RegExp(`^${wd}(\\d{1,2})[/.-](\\d{1,2})(?:[/.-](\\d{2}|\\d{4}))?$`));
+    let m = p.match(new RegExp(`^${wd}(\\d{4})-(\\d{1,2})-(\\d{1,2})$`));
+    if (m) return valid(+m[1], m[2] - 1, +m[3]);
+    m = p.match(new RegExp(`^${wd}(\\d{1,2})[/.-](\\d{1,2})(?:[/.-](\\d{2}|\\d{4}))?$`));
     if (m) return m[3] ? valid(m[3].length === 2 ? 2000 + +m[3] : +m[3], m[2] - 1, +m[1]) : noYear(m[2] - 1, +m[1]);
     m = p.match(new RegExp(`^${wd}(\\d{1,2})(?: de)? ([a-z]{3,10})(?:(?: del?)? (\\d{4}))?$`));
     if (m) {
@@ -390,8 +392,14 @@
     } else if (one && (one[2] || one[3] || /^a las? /.test(p))) { at = minutesOf(one[1], one[2], one[3]); s = s.slice(one[0].length); }
     else if (tail && (tail[2] || tail[3] || /a las? \d/.test(tail[0]))) { at = minutesOf(tail[1], tail[2], tail[3]); s = s.slice(0, tail.index); }
     const t = s.split(VS).map((x) => x.trim());
+    // "Toros 65 vs 58 Leones": solo es marcador si vienen los dos números
+    let hs = null, as = null;
+    if (t.length === 2) {
+      const a = t[0].match(/^(.*\D)\s+(\d{1,3})$/), b = t[1].match(/^(\d{1,3})\s+(.*\D.*)$/);
+      if (a && b) { t[0] = a[1].trim(); hs = +a[2]; as = +b[1]; t[1] = b[2].trim(); }
+    }
     if (t.length !== 2 || t.some((x) => !x || x.length > 40) || same(t[0], t[1])) return null;
-    return { home: t[0], away: t[1], at, end };
+    return { home: t[0], away: t[1], at, end, ...(hs == null ? {} : { hs, as }) };
   }
   function names(rest, kind) {
     const parts = rest.split(/[,;/]/);
@@ -511,6 +519,16 @@
     return res;
   }
 
+  // Texto que trae un enlace "#importar=...": "~" separa líneas y "+" son espacios.
+  function linkText(hash) {
+    const m = /^#importar=(.+)/s.exec(hash);
+    if (!m) return null;
+    const raw = m[1].replace(/\+/g, ' ');
+    let text = raw;
+    try { text = decodeURIComponent(raw); } catch { /* venía sin codificar */ }
+    return text.replace(/~/g, '\n').slice(0, 20000);
+  }
+
   // Suma lo leído a los datos; no duplica equipos, árbitros, sedes ni partidos.
   function applyImport(state, parsed, uid) {
     const next = structuredClone(state);
@@ -550,13 +568,17 @@
       for (const g of p.games) {
         const start = g.at ?? t; t = start + p.dur;
         const home = teamId(g.home, p.league), away = teamId(g.away, p.league);
-        if (s.games.some((x) => [x.home, x.away].includes(home) && [x.home, x.away].includes(away))) continue;
-        s.games.push({ id: uid(), home, away, at: fresh ? g.at : start });
+        const old = s.games.find((x) => [x.home, x.away].includes(home) && [x.home, x.away].includes(away));
+        if (old) { // ya estaba: solo se le pone el marcador
+          if (g.hs != null) { delete old.df; [old.hs, old.as] = old.home === home ? [g.hs, g.as] : [g.as, g.hs]; }
+          continue;
+        }
+        s.games.push({ id: uid(), home, away, at: fresh ? g.at : start, ...(g.hs == null ? {} : { hs: g.hs, as: g.as }) });
       }
     }
     return next;
   }
 
-  const api = { setDefault, played, swapTeam, swapGames, leagueOf, leagueGames, standings, weeksPlayed, bracket, pendingTies, tableText, bracketText, crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
+  const api = { linkText, setDefault, played, swapTeam, swapGames, leagueOf, leagueGames, standings, weeksPlayed, bracket, pendingTies, tableText, bracketText, crews, members, hours, missing, DAYS, iso, toDate, addDays, weekday, monday, longDate, toMin, toHHMM, clock, same, schedule, span, inWeek, makeGames, blocker, refLoad, assignRefs, warnings, sessionText, parseTime, parseDate, parseText, applyImport };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(globalThis);

@@ -47,7 +47,7 @@ function save() {
 }
 
 // ---------- Estado de la pantalla ----------
-const ui = { tab: 'semana', open: null, part: 'partidos', sheet: null, seeds: null, mon: L.monday(today()), league: null, lpart: 'tabla', draft: '', parsed: null };
+const ui = { tab: 'semana', open: null, part: 'partidos', sheet: null, seeds: null, mon: L.monday(today()), league: null, lpart: 'tabla', draft: '', parsed: null, linked: false };
 try { ui.draft = localStorage.getItem(DRAFT) || ''; } catch { /* sin almacenamiento */ }
 let rec = null, installEvent = null;
 const teamName = (id) => (state.teams.find((t) => t.id === id) || {}).name;
@@ -196,7 +196,7 @@ const VIEWS = {
     const p = ui.parsed, talk = window.SpeechRecognition || window.webkitSpeechRecognition;
     let out = '';
     if (p) out = '<h2>Esto entendí</h2>' + p.sessions.map((s) => `<section class="read"><strong>${esc(s.venue)}</strong><span>${L.longDate(s.date)}${s.guessed ? ' (no venía la fecha)' : ''}${s.league ? `, liga ${esc(s.league)}` : ''}</span>
-        ${L.crews(s).map((c) => `<span>Árbitros${s.crews.length > 1 ? ` ${L.hours(c)}` : ''}: ${esc(c.refs.join(', ') || 'por asignar')}${c.scorer ? `. Anota ${esc(c.scorer)}` : ''}</span>`).join('')}<ol>${L.schedule(s).map((g) => `<li><time>${L.clock(g.start)}</time> ${esc(g.home)} vs ${esc(g.away)}</li>`).join('')}</ol>${s.rest ? `<span>Queda sin partido: ${esc(s.rest)}</span>` : ''}</section>`).join('')
+        ${L.crews(s).map((c) => `<span>Árbitros${s.crews.length > 1 ? ` ${L.hours(c)}` : ''}: ${esc(c.refs.join(', ') || 'por asignar')}${c.scorer ? `. Anota ${esc(c.scorer)}` : ''}</span>`).join('')}<ol>${L.schedule(s).map((g) => `<li><time>${L.clock(g.start)}</time> ${esc(g.home)} ${g.hs == null ? 'vs' : `<b>${g.hs} - ${g.as}</b>`} ${esc(g.away)}</li>`).join('')}</ol>${s.rest ? `<span>Queda sin partido: ${esc(s.rest)}</span>` : ''}</section>`).join('')
       + (!p.sessions.length && p.teams.length ? `<section class="read"><strong>Equipos</strong><span>${esc(p.teams.map((t) => t.name + (t.league ? ` (${t.league})` : '')).join(', '))}</span></section>` : '')
       + (!p.sessions.length && p.refs.length ? `<section class="read"><strong>Árbitros</strong><span>${esc(p.refs.join(', '))}</span></section>` : '')
       + (p.unknown.length ? `<section class="read unknown"><strong>Esto no lo entendí y no se guardará</strong>${p.unknown.map((x) => `<span>${esc(x)}</span>`).join('')}</section>` : '')
@@ -206,9 +206,9 @@ const VIEWS = {
       talk ? `<button class="mic ${rec ? 'live' : ''}" data-act="mic" id="mic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>${rec ? 'Te escucho. Toca para parar' : 'Tocar y hablar'}</button>` : '<p>Para dictar, toca el cuadro y usa el micrófono del teclado.</p>',
       '<textarea id="draft" aria-label="Texto con los partidos" placeholder="O pega aquí el mensaje de WhatsApp"></textarea>',
       '<div class="pair"><button data-act="wipe">Borrar</button><button class="go" data-act="read">Revisar</button></div>',
-      `<div id="parsed">${out}</div>`,
+      `<div id="parsed">${ui.linked && p ? '<section class="read"><strong>Se abrió en el navegador</strong><span>Si usas Canoso desde su ícono, copia estos datos y pégalos ahí. Lo que guardes aquí puede no aparecer en la app.</span><button data-act="copyDraft">Copiar datos</button></section>' : ''}${out}</div>`,
       `<details><summary>Cómo dictarlo</summary><p>“Sede Norte, fecha domingo, inicio nueve de la mañana, partido Toros contra Leones, partido Osos contra Lobos”.</p><p>También entiende “tripleta 1 de 9 a 3” con los nombres, y “anota” con quien va en la mesa.</p><p>Según el teléfono, tu voz puede enviarse a Google o Apple para convertirla en texto.</p></details>
-       <details><summary>Usar Meta AI</summary><p>Copia estas instrucciones y mándalas a Meta AI con tus datos. Después pega aquí lo que responda.</p><button data-act="prompt">Copiar instrucciones</button></details>
+       <details><summary>Conectar con mi agente de Muse</summary><p>Copia las instrucciones y mándaselas una sola vez. Desde entonces, cuando le cuentes tus partidos te dará un enlace que los abre aquí.</p><p>Incluyen los nombres de tus árbitros, equipos y sedes, para que los escriba igual.</p><button data-act="prompt">Copiar instrucciones</button></details>
        <details><summary>Abrir un chat exportado</summary><p>En WhatsApp, exporta el chat sin archivos y elige aquí el .txt.</p><label class="file">Elegir archivo<input type="file" id="chat" accept=".txt,text/plain"></label></details>`,
     ];
   },
@@ -217,7 +217,7 @@ const VIEWS = {
     return [
       '<h1>Más</h1>',
       '<h2>Copia de seguridad</h2><p>Todo se guarda solo en este teléfono. Guarda una copia cada semana.</p><div class="pair"><button class="go" data-act="backup">Guardar copia</button><label class="file">Recuperar copia<input type="file" id="restore" accept=".json,application/json"></label></div>',
-      '<h2>WhatsApp y Meta AI</h2><p>Canoso lee los mensajes que pegues o dictes.</p><button class="wide" data-act="tab" data-v="importar">Dictar o pegar partidos</button>',
+      '<h2>WhatsApp y Muse</h2><p>Canoso lee los mensajes que pegues o dictes, y los enlaces que te mande tu agente de Muse.</p><button class="wide" data-act="tab" data-v="importar">Dictar o pegar partidos</button>',
       installHint(),
     ];
   },
@@ -379,6 +379,8 @@ function render(soft) {
   if (!guard && (ui.sheet || ui.open || ui.tab !== 'semana')) { history.pushState(null, ''); guard = true; }
 }
 addEventListener('popstate', () => {
+  // Un enlace del agente también dispara popstate: no es "atrás", lo atiende openLink.
+  if (L.linkText(location.hash) != null) { guard = true; return; }
   guard = false;
   if (ui.sheet) ui.sheet = null; else if (ui.open) ui.open = null; else if (ui.tab !== 'semana') ui.tab = 'semana'; else return history.back();
   render();
@@ -425,25 +427,13 @@ function addTeams(league, names) {
 }
 const lack = (s) => { const n = L.missing(s); return n ? ` ${n === 1 ? 'Falta 1 árbitro' : `Faltan ${n} árbitros`}.` : ''; };
 
-const PROMPT = `Ordena los datos de basket que te voy a dar y responde solo con texto en este formato, sin comentarios. Repite el bloque por cada sede y por cada fecha. No inventes datos: si falta una línea, omítela.
-
-Sede: nombre de la sede
-Fecha: domingo 27/12/2026
-Liga: nombre de la liga
-Árbitros: Nombre 1, Nombre 2, Nombre 3
-Anota: Nombre 4
-9:00 am Equipo A vs Equipo B
-10:00 am Equipo C vs Equipo D
-
-Si en una sede se turnan varios grupos de árbitros, escribe una línea por grupo con su horario:
-Árbitros 9:00 am a 3:00 pm: Nombre 1, Nombre 2, Nombre 3
-Árbitros 3:00 pm a 9:00 pm: Nombre 4, Nombre 5, Nombre 6
-
-Si solo te doy equipos sin partidos, en lugar de los partidos escribe:
-Equipos: Equipo A, Equipo B, Equipo C
-
-Estos son mis datos:
-`;
+// Instrucciones para el agente, con los nombres que ya existen para que los escriba igual.
+let agent = null;
+fetch('agente.json').then((r) => r.json()).then((x) => { agent = x; }).catch(() => {});
+function agentText() {
+  const datos = { arbitros: state.refs.map((r) => r.name), equipos: Object.fromEntries(leagues().map((l) => [leagueLabel(l), state.teams.filter((t) => t.league === l).map((t) => t.name)])), sedes: [...new Set(state.sessions.map((x) => x.venue))] };
+  return `Guarda estas instrucciones y úsalas cada vez que te hable de partidos, árbitros o ligas de basket:\n\n${JSON.stringify({ ...agent, mis_datos: datos }, null, 2)}`;
+}
 
 // ---------- Acciones ----------
 const ACTIONS = {
@@ -604,14 +594,15 @@ const ACTIONS = {
 
   // Dictar o pegar
   read,
-  wipe() { setDraft(''); ui.parsed = null; render(); $('#draft').focus(); },
+  wipe() { setDraft(''); ui.parsed = null; ui.linked = false; render(); $('#draft').focus(); },
   apply() {
     const p = ui.parsed;
     state = L.applyImport(state, p, uid);
     if (p.sessions.length) { ui.mon = L.monday(p.sessions[0].date); ui.tab = 'semana'; } else ui.tab = p.teams.length ? 'ligas' : 'arbitros';
-    setDraft(''); ui.parsed = null; commit(); toast('Guardado.');
+    setDraft(''); ui.parsed = null; ui.linked = false; commit(); toast('Guardado.');
   },
-  prompt() { copy(PROMPT, 'Copiado. Pégalo en el chat de Meta AI.'); },
+  prompt() { if (agent) copy(agentText(), 'Copiado. Pégalo en el chat de tu agente.'); else toast('No se pudieron cargar las instrucciones. Abre Canoso con internet.'); },
+  copyDraft() { copy(ui.draft, 'Copiado. Abre Canoso desde su ícono y pégalo ahí.'); },
   mic() {
     if (rec) { rec.stop(); return; }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -737,7 +728,18 @@ async function receiveShared() {
   setDraft(await hit.text()); await box.delete('texto');
   ui.tab = 'importar'; read();
 }
+// Enlace del agente. Lo que va tras "#" no sale del teléfono, y nada se guarda sin revisarlo.
+function openLink() {
+  const text = L.linkText(location.hash);
+  if (text == null) return;
+  history.replaceState(null, '', location.pathname);
+  setDraft(text);
+  ui.linked = !(matchMedia('(display-mode: standalone)').matches || navigator.standalone);
+  ui.tab = 'importar'; ui.open = ui.sheet = null; read();
+}
+addEventListener('hashchange', openLink);
 render();
+openLink();
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   receiveShared().catch(() => toast('No se pudo abrir lo compartido. Copia el texto y pégalo aquí.'));

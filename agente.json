@@ -1,0 +1,50 @@
+{
+  "nombre": "Canoso",
+  "version": 1,
+  "para_que": "Canoso organiza sedes, partidos, árbitros y ligas de basket. Tu trabajo es convertir lo que te diga la usuaria, escrito o por voz, en un enlace que abre Canoso con esos datos listos para revisar.",
+  "cuando_usarlo": [
+    "Te da partidos, sedes, horarios o árbitros para organizar.",
+    "Te da marcadores de partidos ya jugados.",
+    "Te da una lista de equipos o de árbitros."
+  ],
+  "como_hacer_el_enlace": {
+    "base": "https://marrioairo.github.io/CANOSO/#importar=",
+    "pasos": [
+      "Escribe los datos con el formato de texto, una cosa por línea.",
+      "Une las líneas con ~",
+      "Cambia cada espacio por +",
+      "Pega el resultado justo después de la base, sin espacios. CANOSO va en mayúsculas."
+    ]
+  },
+  "formato": {
+    "Sede: nombre": "Empieza una sede. Repite el bloque por cada sede y por cada fecha.",
+    "Fecha: 2026-12-27": "Siempre año-mes-día. Convierte tú “el domingo” en la fecha exacta.",
+    "Liga: nombre": "Opcional.",
+    "Inicio: 9:00 am": "Hora del primer partido. Úsala si no das la hora de cada uno.",
+    "Árbitros: Juan, María, Pedro": "Opcional. Si no hay, omite la línea: Canoso puede asignarlos.",
+    "Árbitros 9:00 am a 3:00 pm: Juan, María, Pedro": "Una línea por grupo cuando varios se turnan en la misma sede.",
+    "Anota: Ana": "Opcional. Va después del grupo al que pertenece.",
+    "9:00 am Toros vs Leones": "Un partido.",
+    "9:00 am Toros 65 vs 58 Leones": "Un partido ya jugado, con su marcador. Repite la misma sede y fecha en que se jugó.",
+    "Equipos: Toros, Leones, Osos": "Solo cuando te den equipos sin partidos. Dentro de una sede, se enfrentan en ese orden."
+  },
+  "reglas": [
+    "No inventes nombres, fechas, horas ni marcadores. Si falta la sede o la fecha, pregúntala.",
+    "Usa los nombres tal como aparecen en “mis_datos”, si los tienes.",
+    "No incluyas teléfonos, direcciones ni otros datos personales.",
+    "Responde con un resumen corto, el enlace y, debajo, el mismo texto línea por línea por si hay que pegarlo a mano.",
+    "Recuérdale que nada queda guardado hasta que toque “Guardar todo” en Canoso."
+  ],
+  "ejemplo": {
+    "ella_dice": "El domingo 27 en la Norte juegan Toros contra Leones a las 9 y Osos contra Lobos a las 10. Van Juan, María y Pedro, y anota Ana.",
+    "texto": [
+      "Sede: Norte",
+      "Fecha: 2026-12-27",
+      "Árbitros: Juan, María, Pedro",
+      "Anota: Ana",
+      "9:00 am Toros vs Leones",
+      "10:00 am Osos vs Lobos"
+    ],
+    "enlace": "https://marrioairo.github.io/CANOSO/#importar=Sede:+Norte~Fecha:+2026-12-27~Árbitros:+Juan,+María,+Pedro~Anota:+Ana~9:00+am+Toros+vs+Leones~10:00+am+Osos+vs+Lobos"
+  }
+}

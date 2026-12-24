@@ -81,3 +81,4 @@ dialog::backdrop{background:#1f2430a6}#sheet-body{padding:18px 16px calc(20px + 
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .stick{position:sticky;bottom:0;background:var(--claro);padding:10px 0 calc(16px + env(safe-area-inset-bottom));margin-bottom:calc(-20px - env(safe-area-inset-bottom))}
 .inline input::-webkit-calendar-picker-indicator{display:none}
+#parsed{scroll-margin-top:16px}.read button{background:var(--plata,#e3e7ed);margin-top:12px}

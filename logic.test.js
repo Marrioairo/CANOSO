@@ -210,3 +210,22 @@ test('FIBA: al separar a uno, el resto se desempata otra vez entre ellos', () =>
   const st = league(3, [['t1', 't2', 60, 50], ['t2', 't3', 56, 50], ['t3', 't1', 72, 70]]);
   assert.deepEqual(L.standings(st, 'Libre').map((x) => x.id), ['t1', 't2', 't3']);
 });
+
+test('el ejemplo de agente.json funciona tal cual', () => {
+  const { ejemplo } = require('./agente.json');
+  const text = L.linkText(new URL(ejemplo.enlace).hash);
+  assert.equal(text, ejemplo.texto.join('\n'));
+  assert.equal(L.linkText(ejemplo.enlace.slice(ejemplo.enlace.indexOf('#'))), text);
+  const r = L.parseText(text, TODAY), [s] = r.sessions;
+  assert.deepEqual([s.venue, s.date, s.start, s.crews, r.unknown], ['Norte', '2026-12-27', '09:00', [crew(['Juan', 'María', 'Pedro'], 'Ana')], []]);
+  assert.deepEqual(pairs(s), ['Toros-Leones', 'Osos-Lobos']);
+  assert.equal(L.linkText('#otra'), null); assert.equal(L.linkText('#importar=100%+x'), '100% x');
+});
+test('marcadores por texto: se anotan en el partido que ya existía', () => {
+  const head = 'Sede: Norte\nFecha: 2026-12-27\n';
+  const one = L.applyImport(blank(), L.parseText(head + '9:00 am Toros vs Leones\n10:00 am Sub 18 vs Osos', TODAY), uid);
+  assert.ok(one.teams.some((t) => t.name === 'Sub 18'));
+  const two = L.applyImport(one, L.parseText(head + '9:00 am Leones 58 vs 65 Toros', TODAY), uid);
+  assert.equal(two.sessions[0].games.length, 2);
+  assert.deepEqual([two.sessions[0].games[0].hs, two.sessions[0].games[0].as], [65, 58]);
+});
